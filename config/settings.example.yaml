@@ -1,0 +1,24 @@
+trading:
+  symbol: BTC
+  base_order_size: 0.0001
+  poll_interval_seconds: 10
+  entry_kimp_below_pct: 1.0
+  exit_kimp_above_pct: 2.0
+  stop_loss_kimp_below_pct: 0.2
+  max_open_position_size: 0.001
+  live_trading: false
+
+exchanges:
+  binance:
+    market_type: future
+  bithumb:
+    market_type: spot
+
+risk:
+  require_manual_live_confirmation: true
+  max_daily_trades: 5
+  min_krw_balance: 50000
+  min_usdt_balance: 50
+
+display:
+  quote_currency: KRW
