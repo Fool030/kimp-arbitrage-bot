@@ -1,0 +1,83 @@
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from kimp_bot.config import default_config
+from kimp_bot.core import MarketSnapshot, Quote
+from kimp_bot.execution import ExecutionError, Executor
+from kimp_bot.exchanges import OrderFill
+
+
+class FakeBithumb:
+    def __init__(self) -> None:
+        self.sell_calls: list[float] = []
+
+    def market_steps(self, symbol: str) -> tuple[float, float]:
+        return 0.0001, 0.01
+
+    def place_limit_buy(self, symbol, amount, limit_price, timeout_seconds):
+        return OrderFill("spot-1", amount, limit_price, amount * limit_price, "closed")
+
+    def place_market_sell(self, symbol: str, amount: float):
+        self.sell_calls.append(amount)
+        return OrderFill("spot-sell", amount, 700, amount * 700, "closed")
+
+
+class FailingBinance:
+    def set_leverage(self, symbol: str, leverage: int) -> None:
+        pass
+
+    def place_short(self, symbol: str, amount: float):
+        raise RuntimeError("test hedge failure")
+
+
+class OversizedFillBinance(FailingBinance):
+    def __init__(self) -> None:
+        self.close_calls: list[float] = []
+
+    def place_short(self, symbol: str, amount: float):
+        return OrderFill("short-1", amount, 2.0, amount * 2.0, "closed")
+
+    def close_short(self, symbol: str, amount: float):
+        self.close_calls.append(amount)
+        return OrderFill("short-close", amount, 2.0, amount * 2.0, "closed")
+
+
+def snapshot() -> MarketSnapshot:
+    return MarketSnapshot.now(
+        "XRP",
+        Quote(bid=0.50, ask=0.501, last=0.5005),
+        Quote(bid=699, ask=700, last=699.5),
+        Quote(bid=1398, ask=1402, last=1400),
+    )
+
+
+class ExecutionTests(unittest.TestCase):
+    def test_dry_run_uses_capped_equal_size_legs(self) -> None:
+        bithumb = FakeBithumb()
+        executor = Executor(bithumb, FailingBinance(), live_trading=False)
+        result = executor.open_hedged_position(snapshot(), default_config().trading)
+        self.assertFalse(result.live)
+        self.assertEqual(result.matched_size, result.plan.base_size)
+        self.assertLessEqual(result.plan.maximum_committed_capital_krw, 10_000)
+        self.assertLess(result.plan.maximum_spot_spend_krw, 10_000)
+        self.assertEqual(bithumb.sell_calls, [])
+
+    def test_spot_is_compensated_when_futures_hedge_fails(self) -> None:
+        bithumb = FakeBithumb()
+        executor = Executor(bithumb, FailingBinance(), live_trading=True)
+        with self.assertRaises(ExecutionError):
+            executor.open_hedged_position(snapshot(), default_config().trading)
+        self.assertEqual(len(bithumb.sell_calls), 1)
+        self.assertGreater(bithumb.sell_calls[0], 0)
+
+    def test_both_legs_are_unwound_if_actual_capital_exceeds_cap(self) -> None:
+        bithumb = FakeBithumb()
+        binance = OversizedFillBinance()
+        executor = Executor(bithumb, binance, live_trading=True)
+        with self.assertRaises(ExecutionError):
+            executor.open_hedged_position(snapshot(), default_config().trading)
+        self.assertEqual(len(bithumb.sell_calls), 1)
+        self.assertEqual(len(binance.close_calls), 1)

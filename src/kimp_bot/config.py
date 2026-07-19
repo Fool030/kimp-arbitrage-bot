@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from pathlib import Path
+import os
+
+from dotenv import load_dotenv
+import yaml
+
+
+HARD_MAX_EXPERIMENT_KRW = 10_000.0
+DEFAULT_ORDER_AMOUNT_KRW = 9_000.0
+
+
+@dataclass(frozen=True)
+class TradingConfig:
+    symbol: str = "XRP"
+    order_amount_krw: float = DEFAULT_ORDER_AMOUNT_KRW
+    poll_interval_seconds: int = 3
+    entry_kimp_below_pct: float = 0.0
+    exit_kimp_above_pct: float = 1.5
+    stop_loss_enabled: bool = True
+    stop_loss_kimp_below_pct: float = -1.5
+    leverage: int = 2
+    max_slippage_bps: int = 40
+    order_fill_timeout_seconds: int = 8
+    estimated_fee_bps_per_leg: float = 10.0
+    auto_trade: bool = False
+    live_trading: bool = False
+
+
+@dataclass(frozen=True)
+class RiskConfig:
+    require_session_arm: bool = True
+    max_daily_entries: int = 3
+    min_krw_balance: float = 5_000.0
+    min_usdt_balance: float = 5.0
+
+
+@dataclass(frozen=True)
+class AppConfig:
+    trading: TradingConfig
+    risk: RiskConfig
+    binance_market_type: str = "swap"
+    bithumb_market_type: str = "spot"
+
+
+def default_config() -> AppConfig:
+    return AppConfig(trading=TradingConfig(), risk=RiskConfig())
+
+
+def _mapping(value: object, name: str) -> dict:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"{name} must be a mapping")
+    return value
+
+
+def _validate(config: AppConfig) -> AppConfig:
+    trading = config.trading
+    symbol = trading.symbol.strip().upper()
+    if not symbol or not symbol.isalnum():
+        raise ValueError("trading.symbol must contain only letters and numbers")
+    if not 0 < trading.order_amount_krw <= HARD_MAX_EXPERIMENT_KRW:
+        raise ValueError(
+            f"trading.order_amount_krw must be between 0 and {HARD_MAX_EXPERIMENT_KRW:.0f}"
+        )
+    if trading.leverage not in {1, 2}:
+        raise ValueError("trading.leverage must be 1 or 2")
+    if not 1 <= trading.poll_interval_seconds <= 60:
+        raise ValueError("trading.poll_interval_seconds must be between 1 and 60")
+    if not 0 <= trading.max_slippage_bps <= 200:
+        raise ValueError("trading.max_slippage_bps must be between 0 and 200")
+    if not 1 <= trading.order_fill_timeout_seconds <= 60:
+        raise ValueError("trading.order_fill_timeout_seconds must be between 1 and 60")
+    if trading.entry_kimp_below_pct >= trading.exit_kimp_above_pct:
+        raise ValueError("entry premium must be below exit premium")
+    if trading.stop_loss_enabled and (
+        trading.stop_loss_kimp_below_pct >= trading.entry_kimp_below_pct
+    ):
+        raise ValueError("stop-loss premium must be below entry premium")
+    if config.risk.max_daily_entries < 1:
+        raise ValueError("risk.max_daily_entries must be positive")
+    return replace(config, trading=replace(trading, symbol=symbol))
+
+
+def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:
+    """Load settings, using safe built-in defaults when the local file is absent."""
+
+    load_dotenv()
+    defaults = default_config()
+    config_path = Path(path)
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    raw = _mapping(raw or {}, "root")
+    trading = _mapping(raw.get("trading"), "trading")
+    risk = _mapping(raw.get("risk"), "risk")
+    exchanges = _mapping(raw.get("exchanges"), "exchanges")
+    binance = _mapping(exchanges.get("binance"), "exchanges.binance")
+    bithumb = _mapping(exchanges.get("bithumb"), "exchanges.bithumb")
+
+    requested_live = bool(trading.get("live_trading", defaults.trading.live_trading))
+    live_enabled = requested_live and os.getenv("KIMP_LIVE_TRADING", "").lower() == "true"
+
+    config = AppConfig(
+        trading=TradingConfig(
+            symbol=str(trading.get("symbol", defaults.trading.symbol)),
+            order_amount_krw=float(
+                trading.get("order_amount_krw", defaults.trading.order_amount_krw)
+            ),
+            poll_interval_seconds=int(
+                trading.get("poll_interval_seconds", defaults.trading.poll_interval_seconds)
+            ),
+            entry_kimp_below_pct=float(
+                trading.get("entry_kimp_below_pct", defaults.trading.entry_kimp_below_pct)
+            ),
+            exit_kimp_above_pct=float(
+                trading.get("exit_kimp_above_pct", defaults.trading.exit_kimp_above_pct)
+            ),
+            stop_loss_enabled=bool(
+                trading.get("stop_loss_enabled", defaults.trading.stop_loss_enabled)
+            ),
+            stop_loss_kimp_below_pct=float(
+                trading.get(
+                    "stop_loss_kimp_below_pct",
+                    defaults.trading.stop_loss_kimp_below_pct,
+                )
+            ),
+            leverage=int(trading.get("leverage", defaults.trading.leverage)),
+            max_slippage_bps=int(
+                trading.get("max_slippage_bps", defaults.trading.max_slippage_bps)
+            ),
+            order_fill_timeout_seconds=int(
+                trading.get(
+                    "order_fill_timeout_seconds",
+                    defaults.trading.order_fill_timeout_seconds,
+                )
+            ),
+            estimated_fee_bps_per_leg=float(
+                trading.get(
+                    "estimated_fee_bps_per_leg",
+                    defaults.trading.estimated_fee_bps_per_leg,
+                )
+            ),
+            auto_trade=bool(trading.get("auto_trade", defaults.trading.auto_trade)),
+            live_trading=live_enabled,
+        ),
+        risk=RiskConfig(
+            require_session_arm=bool(
+                risk.get("require_session_arm", defaults.risk.require_session_arm)
+            ),
+            max_daily_entries=int(risk.get("max_daily_entries", defaults.risk.max_daily_entries)),
+            min_krw_balance=float(risk.get("min_krw_balance", defaults.risk.min_krw_balance)),
+            min_usdt_balance=float(risk.get("min_usdt_balance", defaults.risk.min_usdt_balance)),
+        ),
+        binance_market_type=str(binance.get("market_type", defaults.binance_market_type)),
+        bithumb_market_type=str(bithumb.get("market_type", defaults.bithumb_market_type)),
+    )
+    return _validate(config)
