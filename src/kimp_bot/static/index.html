@@ -51,8 +51,26 @@
     .dot { width: 7px; height: 7px; border-radius: 50%; background: #9aa09c; }
     .dot.good { background: var(--green); box-shadow: 0 0 0 4px rgba(39,101,77,.1); }
     .dot.bad { background: var(--red); box-shadow: 0 0 0 4px rgba(161,60,50,.1); }
-    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; margin-top: 25px; }
+    .view-tabs {
+      display: flex; gap: 5px; margin-top: 18px; padding: 5px; width: max-content;
+      max-width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: 999px;
+      background: rgba(255,255,252,.5); scrollbar-width: none;
+    }
+    .view-tabs::-webkit-scrollbar { display: none; }
+    .view-tab {
+      flex: 0 0 auto; border: 0; border-radius: 999px; padding: 9px 16px;
+      color: var(--muted); background: transparent; font-size: 12px; letter-spacing: .03em;
+    }
+    .view-tab:hover { color: var(--ink); }
+    .view-tab.active { color: white; background: var(--ink); }
+    .view-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; margin-top: 16px; }
     .main { min-width: 0; }
+    .view-panel { min-width: 0; }
+    .view-panel[hidden] { display: none; }
+    .view-heading { margin: 5px 0 19px; }
+    .view-heading h1 { margin: 0; font-size: 29px; font-weight: normal; letter-spacing: -.025em; }
+    .view-heading p { max-width: 650px; margin: 7px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
     .hero {
       display: grid; grid-template-columns: 1.24fr .76fr; min-height: 262px;
       border: 1px solid var(--line); border-radius: 4px; overflow: hidden;
@@ -73,21 +91,30 @@
     .signal { border-top: 1px solid rgba(255,255,255,.18); padding-top: 18px; display: flex; justify-content: space-between; align-items: center; }
     .signal-name { font-size: 21px; }
     .signal-tag { color: #e8bea9; font-size: 11px; text-transform: uppercase; letter-spacing: .14em; }
-    .metrics { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 12px; margin-top: 13px; }
-    .metric, .panel {
+    .summary-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-top: 13px; }
+    .summary-card, .metric, .panel {
       border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow);
       border-radius: 4px; backdrop-filter: blur(16px);
     }
+    .summary-card { padding: 21px 22px 19px; min-height: 150px; }
+    .summary-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .summary-title { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .14em; }
+    .summary-value { margin-top: 25px; font-size: 34px; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+    .summary-caption { margin-top: 7px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+    .summary-card .position-state { margin: 22px 0 0; }
+    .summary-card .position-name { font-size: 27px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
     .metric { padding: 20px 20px 17px; min-height: 122px; }
     .metric-label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .14em; }
     .metric-value { font-size: 25px; margin-top: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .metric-caption { color: var(--muted); font-size: 11px; margin-top: 6px; }
     .section-grid { display: grid; grid-template-columns: 1.08fr .92fr; gap: 13px; margin-top: 13px; }
+    .span-all { grid-column: 1 / -1; }
+    .detail-panel { margin-top: 13px; }
     .panel { padding: 25px; }
     .panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
     .panel-title { font-size: 19px; }
     .panel-meta { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }
-    .pnl-total { font-size: 44px; letter-spacing: -.045em; margin-bottom: 25px; font-variant-numeric: tabular-nums; }
     .positive { color: var(--green) !important; }
     .negative { color: var(--red) !important; }
     .pnl-lines, .balance-lines { display: grid; gap: 0; }
@@ -98,11 +125,14 @@
     .position-name { font-size: 30px; letter-spacing: -.03em; }
     .position-badge { border-radius: 999px; padding: 6px 10px; font-size: 10px; letter-spacing: .11em; text-transform: uppercase; background: var(--green-soft); color: var(--green); }
     .position-badge.external { background: var(--accent-soft); color: #7a3927; }
-    aside { display: flex; flex-direction: column; gap: 13px; }
+    aside { display: flex; flex-direction: column; gap: 13px; align-self: start; }
     .aside-panel { border: 1px solid var(--line); background: rgba(255,255,252,.7); border-radius: 4px; padding: 23px; box-shadow: var(--shadow); }
     .aside-title { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 22px; }
-    .aside-title h2 { font-size: 18px; font-weight: normal; margin: 0; }
-    .aside-title span { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .13em; }
+    .aside-title h2, .aside-heading { font-size: 18px; font-weight: normal; margin: 0; }
+    .aside-title > span:not(.aside-heading) { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .13em; }
+    .settings-panel .aside-title { cursor: pointer; list-style: none; margin-bottom: 0; }
+    .settings-panel .aside-title::-webkit-details-marker { display: none; }
+    .settings-panel[open] .aside-title { margin-bottom: 22px; }
     .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 13px 11px; }
     .field.full { grid-column: 1 / -1; }
     label { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .11em; margin-bottom: 7px; }
@@ -127,7 +157,7 @@
     .risk-copy { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 14px 0 0; }
     .error-box { display: none; border-left: 2px solid var(--red); padding: 2px 0 2px 13px; color: var(--red); font-size: 12px; line-height: 1.45; margin-top: 16px; }
     .error-box.show { display: block; }
-    .activity { display: grid; gap: 15px; max-height: 260px; overflow: auto; }
+    .activity { display: grid; gap: 15px; max-height: min(560px, 64vh); overflow: auto; }
     .event { display: grid; grid-template-columns: 7px 1fr; gap: 12px; }
     .event-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-top: 5px; }
     .event strong { display: block; font-size: 12px; font-weight: normal; }
@@ -149,7 +179,8 @@
       .hero { grid-template-columns: 1fr; }
       .premium { min-height: 250px; padding: 28px 24px; }
       .hero-side { min-height: 235px; }
-      .metrics, .section-grid, aside { grid-template-columns: 1fr; }
+      .summary-grid, .metrics, .section-grid, aside { grid-template-columns: 1fr; }
+      .view-tabs { width: 100%; border-radius: 4px; }
     }
   </style>
 </head>
@@ -166,43 +197,67 @@
       </div>
     </header>
 
+    <nav class="view-tabs" role="tablist" aria-label="Dashboard sections">
+      <button id="overviewTab" class="view-tab active" type="button" role="tab" aria-selected="true" aria-controls="overviewView" data-view="overview">Overview</button>
+      <button id="marketsTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="marketsView" data-view="markets" tabindex="-1">Market detail</button>
+      <button id="portfolioTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="portfolioView" data-view="portfolio" tabindex="-1">Portfolio &amp; risk</button>
+      <button id="activityTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="activityView" data-view="activity" tabindex="-1">Activity</button>
+    </nav>
+
     <div class="layout">
       <main class="main">
-        <section class="hero">
-          <div class="premium">
-            <div class="eyebrow">Live executable premium · <span id="heroSymbol">XRP</span></div>
-            <div id="premiumValue" class="premium-value">—<span>%</span></div>
-            <div class="hero-note">
-              <div>Entry side <strong id="entryPremium">—</strong></div>
-              <div>Exit side <strong id="exitPremium">—</strong></div>
-              <div>Updated <strong id="updatedAt">—</strong></div>
-            </div>
-          </div>
-          <div class="hero-side">
-            <div>
-              <div class="eyebrow">Strategy window</div>
-              <div class="threshold-track"></div>
-              <div class="thresholds">
-                <div><div class="eyebrow">Enter below</div><strong id="entryTarget">0.00%</strong></div>
-                <div><div class="eyebrow">Exit above</div><strong id="exitTarget">1.50%</strong></div>
+        <section id="overviewView" class="view-panel" role="tabpanel" aria-labelledby="overviewTab" data-view-panel="overview">
+          <section class="hero">
+            <div class="premium">
+              <div class="eyebrow">Live executable premium · <span id="heroSymbol">XRP</span></div>
+              <div id="premiumValue" class="premium-value">—<span>%</span></div>
+              <div class="hero-note">
+                <div>Entry side <strong id="entryPremium">—</strong></div>
+                <div>Exit side <strong id="exitPremium">—</strong></div>
+                <div>Updated <strong id="updatedAt">—</strong></div>
               </div>
             </div>
-            <div class="signal"><div><div class="eyebrow">Current signal</div><div id="signalName" class="signal-name">Hold</div></div><div id="modeTag" class="signal-tag">Dry run</div></div>
-          </div>
+            <div class="hero-side">
+              <div>
+                <div class="eyebrow">Strategy window</div>
+                <div class="threshold-track"></div>
+                <div class="thresholds">
+                  <div><div class="eyebrow">Enter below</div><strong id="entryTarget">0.00%</strong></div>
+                  <div><div class="eyebrow">Exit above</div><strong id="exitTarget">1.50%</strong></div>
+                </div>
+              </div>
+              <div class="signal"><div><div class="eyebrow">Current signal</div><div id="signalName" class="signal-name">Hold</div></div><div id="modeTag" class="signal-tag">Dry run</div></div>
+            </div>
+          </section>
+
+          <section class="summary-grid" aria-label="Strategy summary">
+            <article class="summary-card">
+              <div class="summary-head"><div class="summary-title">Net P&amp;L</div><div class="panel-meta">After fees</div></div>
+              <div id="netPnl" class="summary-value">₩0</div>
+              <div class="summary-caption">Mark-to-market across both legs</div>
+            </article>
+            <article class="summary-card">
+              <div class="summary-head"><div class="summary-title">Position</div><div id="positionMode" class="panel-meta">No position</div></div>
+              <div class="position-state"><div id="positionName" class="position-name">Flat</div><div id="positionBadge" class="position-badge">Ready</div></div>
+            </article>
+            <article class="summary-card">
+              <div class="summary-head"><div class="summary-title">Hedge ratio</div><div class="panel-meta">Exposure</div></div>
+              <div id="hedgeRatio" class="summary-value">—</div>
+              <div id="hedgeCaption" class="summary-caption">Spot vs futures short</div>
+            </article>
+          </section>
         </section>
 
-        <section class="metrics">
-          <article class="metric"><div class="metric-label">Bithumb · KRW</div><div id="bithumbPrice" class="metric-value">—</div><div id="bithumbSpread" class="metric-caption">Bid / Ask —</div></article>
-          <article class="metric"><div class="metric-label">Binance · USDT</div><div id="binancePrice" class="metric-value">—</div><div id="binanceSpread" class="metric-caption">Bid / Ask —</div></article>
-          <article class="metric"><div class="metric-label">Market FX · USD/KRW</div><div id="fxRate" class="metric-value">—</div><div id="fxSpread" class="metric-caption">Loading FX source</div></article>
-          <article class="metric"><div class="metric-label">Stablecoin · USDT/KRW</div><div id="usdtRate" class="metric-value">—</div><div id="usdtGap" class="metric-caption">Reference only · excluded from KIMP</div></article>
-          <article class="metric"><div class="metric-label">Hedge ratio</div><div id="hedgeRatio" class="metric-value">—</div><div id="hedgeCaption" class="metric-caption">Spot vs futures short</div></article>
-        </section>
-
-        <section class="section-grid">
-          <article class="panel">
-            <div class="panel-head"><div class="panel-title">Profit &amp; attribution</div><div class="panel-meta">Mark-to-market · fees estimated</div></div>
-            <div id="netPnl" class="pnl-total">₩0</div>
+        <section id="marketsView" class="view-panel" role="tabpanel" aria-labelledby="marketsTab" data-view-panel="markets" hidden>
+          <div class="view-heading"><h1>Market detail</h1><p>Venue prices, executable spreads, FX references, and the drivers behind current profit.</p></div>
+          <section class="metrics">
+            <article class="metric"><div class="metric-label">Bithumb · KRW</div><div id="bithumbPrice" class="metric-value">—</div><div id="bithumbSpread" class="metric-caption">Bid / Ask —</div></article>
+            <article class="metric"><div class="metric-label">Binance · USDT</div><div id="binancePrice" class="metric-value">—</div><div id="binanceSpread" class="metric-caption">Bid / Ask —</div></article>
+            <article class="metric"><div class="metric-label">Market FX · USD/KRW</div><div id="fxRate" class="metric-value">—</div><div id="fxSpread" class="metric-caption">Loading FX source</div></article>
+            <article class="metric"><div class="metric-label">Stablecoin · USDT/KRW</div><div id="usdtRate" class="metric-value">—</div><div id="usdtGap" class="metric-caption">Reference only · excluded from KIMP</div></article>
+          </section>
+          <article class="panel detail-panel">
+            <div class="panel-head"><div class="panel-title">Profit attribution</div><div class="panel-meta">Mark-to-market · fees estimated</div></div>
             <div class="pnl-lines">
               <div class="pnl-line"><span>Kimchi premium movement</span><span id="premiumPnl">₩0</span></div>
               <div class="pnl-line"><span>FX movement</span><span id="fxPnl">₩0</span></div>
@@ -210,47 +265,68 @@
               <div class="pnl-line"><span>Binance short</span><span id="futuresPnl">₩0</span></div>
               <div class="pnl-line"><span>Estimated round-trip fees</span><span id="feesPnl">₩0</span></div>
             </div>
-          </article>
-
-          <article class="panel">
-            <div class="panel-head"><div class="panel-title">Position</div><div id="positionMode" class="panel-meta">No position</div></div>
-            <div class="position-state"><div id="positionName" class="position-name">Flat</div><div id="positionBadge" class="position-badge">Ready</div></div>
-            <div class="balance-lines">
-              <div class="balance-line"><span>Matched quantity</span><span id="positionSize">—</span></div>
-              <div class="balance-line"><span>Entry premium</span><span id="positionEntry">—</span></div>
-              <div class="balance-line"><span>Bithumb entry</span><span id="spotEntry">—</span></div>
-              <div class="balance-line"><span>Binance short entry</span><span id="shortEntry">—</span></div>
-              <div class="balance-line"><span>Liquidation estimate</span><span id="liquidationPrice">—</span></div>
-            </div>
+            <div class="fx-attribution">Daily fallback FX by <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">ExchangeRate-API</a></div>
           </article>
         </section>
 
-        <section class="section-grid">
+        <section id="portfolioView" class="view-panel" role="tabpanel" aria-labelledby="portfolioTab" data-view-panel="portfolio" hidden>
+          <div class="view-heading"><h1>Portfolio &amp; risk</h1><p>Position construction, authenticated balances, and the limits enforced before any order can be sent.</p></div>
+          <section class="section-grid">
+            <article class="panel">
+              <div class="panel-head"><div class="panel-title">Position detail</div><div class="panel-meta">Matched legs</div></div>
+              <div class="balance-lines">
+                <div class="balance-line"><span>Matched quantity</span><span id="positionSize">—</span></div>
+                <div class="balance-line"><span>Entry premium</span><span id="positionEntry">—</span></div>
+                <div class="balance-line"><span>Bithumb entry</span><span id="spotEntry">—</span></div>
+                <div class="balance-line"><span>Binance short entry</span><span id="shortEntry">—</span></div>
+                <div class="balance-line"><span>Liquidation estimate</span><span id="liquidationPrice">—</span></div>
+              </div>
+            </article>
+            <article class="panel">
+              <div class="panel-head"><div class="panel-title">Account balances</div><div id="accountStatus" class="panel-meta">Waiting for APIs</div></div>
+              <div class="balance-lines">
+                <div class="balance-line"><span>Bithumb KRW · free / total</span><span id="bithumbKrw">—</span></div>
+                <div class="balance-line"><span>Bithumb asset · free / total</span><span id="bithumbAsset">—</span></div>
+                <div class="balance-line"><span id="binanceBalanceLabel">Binance USDT · free / total</span><span id="binanceUsdt">—</span></div>
+                <div class="balance-line"><span>Binance short · unrealized</span><span id="binancePosition">—</span></div>
+              </div>
+            </article>
+            <article class="panel span-all">
+              <div class="panel-head"><div class="panel-title">Safety ledger</div><div class="panel-meta">Enforced server-side</div></div>
+              <div class="balance-lines">
+                <div class="balance-line"><span>Maximum committed capital</span><span>₩10,000</span></div>
+                <div class="balance-line"><span>Configured capital budget</span><span id="configuredAmount">—</span></div>
+                <div class="balance-line"><span>Maximum leverage</span><span>2×</span></div>
+                <div class="balance-line"><span>Entries today</span><span id="dailyEntries">—</span></div>
+                <div class="balance-line"><span>External hedge policy</span><span>Observe only</span></div>
+              </div>
+            </article>
+          </section>
+        </section>
+
+        <section id="activityView" class="view-panel" role="tabpanel" aria-labelledby="activityTab" data-view-panel="activity" hidden>
+          <div class="view-heading"><h1>Activity</h1><p>Recent market refreshes, strategy decisions, and order events in reverse chronological order.</p></div>
           <article class="panel">
-            <div class="panel-head"><div class="panel-title">Account balances</div><div id="accountStatus" class="panel-meta">Waiting for APIs</div></div>
-            <div class="balance-lines">
-              <div class="balance-line"><span>Bithumb KRW · free / total</span><span id="bithumbKrw">—</span></div>
-              <div class="balance-line"><span>Bithumb asset · free / total</span><span id="bithumbAsset">—</span></div>
-              <div class="balance-line"><span id="binanceBalanceLabel">Binance USDT · free / total</span><span id="binanceUsdt">—</span></div>
-              <div class="balance-line"><span>Binance short · unrealized</span><span id="binancePosition">—</span></div>
-            </div>
-          </article>
-          <article class="panel">
-            <div class="panel-head"><div class="panel-title">Safety ledger</div><div class="panel-meta">Enforced server-side</div></div>
-            <div class="balance-lines">
-              <div class="balance-line"><span>Maximum committed capital</span><span>₩10,000</span></div>
-              <div class="balance-line"><span>Configured capital budget</span><span id="configuredAmount">—</span></div>
-              <div class="balance-line"><span>Maximum leverage</span><span>2×</span></div>
-              <div class="balance-line"><span>Entries today</span><span id="dailyEntries">—</span></div>
-              <div class="balance-line"><span>External hedge policy</span><span>Observe only</span></div>
-            </div>
+            <div class="panel-head"><div class="panel-title">Event log</div><div class="panel-meta">Latest first</div></div>
+            <div id="activity" class="activity"></div>
           </article>
         </section>
       </main>
 
       <aside>
         <section class="aside-panel">
-          <div class="aside-title"><h2>Strategy settings</h2><span>Runtime</span></div>
+          <div class="aside-title"><h2>Trade control</h2><span id="controlMode">Dry run</span></div>
+          <div class="trade-actions">
+            <div class="row"><button id="armBtn" class="btn">Arm session</button><button id="automationBtn" class="btn">Start auto</button></div>
+            <button id="openBtn" class="btn accent">Open capped hedge</button>
+            <button id="closeBtn" class="btn dark">Close managed hedge</button>
+          </div>
+          <p id="controlCopy" class="risk-copy">Dry-run orders model both legs without sending funds. Live mode requires two configuration gates and a per-session phrase.</p>
+          <div id="errorBox" class="error-box"></div>
+        </section>
+
+        <details class="aside-panel settings-panel">
+          <summary class="aside-title"><span class="aside-heading">Strategy settings</span><span>Adjust +</span></summary>
           <form id="settingsForm">
             <div class="fields">
               <div class="field full"><label for="symbol">Asset</label><input id="symbol" name="symbol" value="XRP" maxlength="12"></div>
@@ -265,24 +341,7 @@
             </div>
             <div class="form-actions"><button class="btn" type="button" id="refreshBtn">Refresh now</button><button class="btn dark" type="submit">Apply settings</button></div>
           </form>
-        </section>
-
-        <section class="aside-panel">
-          <div class="aside-title"><h2>Trade control</h2><span id="controlMode">Dry run</span></div>
-          <div class="trade-actions">
-            <div class="row"><button id="armBtn" class="btn">Arm session</button><button id="automationBtn" class="btn">Start auto</button></div>
-            <button id="openBtn" class="btn accent">Open capped hedge</button>
-            <button id="closeBtn" class="btn dark">Close managed hedge</button>
-          </div>
-          <p id="controlCopy" class="risk-copy">Dry-run orders model both legs without sending funds. Live mode requires two configuration gates and a per-session phrase.</p>
-          <div id="errorBox" class="error-box"></div>
-        </section>
-
-        <section class="aside-panel">
-          <div class="aside-title"><h2>Activity</h2><span>Latest first</span></div>
-          <div id="activity" class="activity"></div>
-          <div class="fx-attribution">Daily fallback FX by <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">ExchangeRate-API</a></div>
-        </section>
+        </details>
       </aside>
     </div>
   </div>
@@ -316,6 +375,29 @@
       const el = $('toast'); el.textContent = message; el.classList.add('show');
       window.setTimeout(() => el.classList.remove('show'), 2600);
     }
+
+    const viewTabs = Array.from(document.querySelectorAll('[data-view]'));
+    const viewPanels = Array.from(document.querySelectorAll('[data-view-panel]'));
+    function showView(name, moveFocus = false) {
+      viewTabs.forEach(tab => {
+        const active = tab.dataset.view === name;
+        tab.classList.toggle('active', active);
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+        if (active && moveFocus) tab.focus();
+      });
+      viewPanels.forEach(panel => { panel.hidden = panel.dataset.viewPanel !== name; });
+    }
+    viewTabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => showView(tab.dataset.view));
+      tab.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        event.preventDefault();
+        let nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? viewTabs.length - 1 : index + (event.key === 'ArrowRight' ? 1 : -1);
+        nextIndex = (nextIndex + viewTabs.length) % viewTabs.length;
+        showView(viewTabs[nextIndex].dataset.view, true);
+      });
+    });
 
     function render(next) {
       state = next;
