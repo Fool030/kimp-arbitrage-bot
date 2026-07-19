@@ -1,24 +1,30 @@
 trading:
-  symbol: BTC
-  base_order_size: 0.0001
-  poll_interval_seconds: 10
-  entry_kimp_below_pct: 1.0
-  exit_kimp_above_pct: 2.0
-  stop_loss_kimp_below_pct: 0.2
-  max_open_position_size: 0.001
+  # The GUI allows changing these values at runtime.
+  symbol: XRP
+  # Combined Bithumb spot cash + estimated Binance initial margin.
+  order_amount_krw: 9000
+  poll_interval_seconds: 3
+  entry_kimp_below_pct: 0.0
+  exit_kimp_above_pct: 1.5
+  stop_loss_enabled: true
+  stop_loss_kimp_below_pct: -1.5
+  leverage: 2
+  max_slippage_bps: 40
+  order_fill_timeout_seconds: 8
+  estimated_fee_bps_per_leg: 10
+  auto_trade: false
+
+  # Also requires KIMP_LIVE_TRADING=true and per-session GUI arming.
   live_trading: false
 
 exchanges:
   binance:
-    market_type: future
+    market_type: swap
   bithumb:
     market_type: spot
 
 risk:
-  require_manual_live_confirmation: true
-  max_daily_trades: 5
-  min_krw_balance: 50000
-  min_usdt_balance: 50
-
-display:
-  quote_currency: KRW
+  require_session_arm: true
+  max_daily_entries: 3
+  min_krw_balance: 5000
+  min_usdt_balance: 5

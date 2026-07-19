@@ -1,0 +1,154 @@
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from kimp_bot.config import default_config
+from kimp_bot.core import Quote
+from kimp_bot.exchanges import FuturesAccount, FuturesPosition, SpotAccount
+from kimp_bot.fx import FxRate
+from kimp_bot.service import ServiceError, TradingService
+from kimp_bot.state import PositionState, PositionStore
+
+
+class AccountBithumb:
+    def __init__(self) -> None:
+        self.fx = 1400.0
+
+    def fetch_quote(self, symbol: str) -> Quote:
+        return Quote(bid=704, ask=705, last=704.5)
+
+    def fetch_usdt_krw_quote(self) -> Quote:
+        return Quote(bid=self.fx - 1, ask=self.fx + 1, last=self.fx)
+
+    def fetch_account(self, symbol: str) -> SpotAccount:
+        return SpotAccount(
+            krw_free=100_000,
+            krw_total=100_000,
+            asset_free=20,
+            asset_total=20,
+            average_buy_price_krw=690,
+        )
+
+    def market_steps(self, symbol: str) -> tuple[float, float]:
+        return 0.0001, 0.01
+
+
+class AccountBinance:
+    def fetch_quote(self, symbol: str) -> Quote:
+        return Quote(bid=0.5, ask=0.501, last=0.5005)
+
+    def fetch_account(self, symbol: str) -> FuturesAccount:
+        return FuturesAccount(
+            usdt_free=100,
+            usdt_total=110,
+            position=FuturesPosition(
+                market="XRP/USDT:USDT",
+                quote_currency="USDT",
+                side="short",
+                base_size=15,
+                entry_price_usdt=0.49,
+                mark_price_usdt=0.5005,
+                unrealized_pnl_usdt=-0.1575,
+                leverage=2,
+                liquidation_price_usdt=1.1,
+            ),
+        )
+
+
+class AccountFx:
+    def __init__(self, rate: float = 1400.0) -> None:
+        self.rate = rate
+
+    def fetch_usd_krw(self) -> FxRate:
+        return FxRate(
+            rate=self.rate,
+            source="Test USD/KRW",
+            as_of=datetime.now(timezone.utc),
+        )
+
+
+class ServiceTests(unittest.TestCase):
+    def test_existing_account_hedge_is_detected_and_observe_only(self) -> None:
+        bithumb = AccountBithumb()
+        fx = AccountFx()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                default_config(),
+                bithumb=bithumb,
+                binance=AccountBinance(),
+                fx=fx,
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=True,
+            )
+            service.poll_once(evaluate=False)
+            first = service.get_state()
+            self.assertEqual(first["position"]["source"], "external")
+            self.assertFalse(first["position"]["managed"])
+            self.assertTrue(first["position"]["hedge_verified"])
+            self.assertEqual(first["position"]["size"], 15)
+            entry_fx = first["position"]["entry_usd_krw"]
+
+            fx.rate = 1410
+            service.poll_once(evaluate=False)
+            second = service.get_state()
+            self.assertEqual(second["position"]["entry_usd_krw"], entry_fx)
+            self.assertIsNotNone(second["pnl"])
+
+            with self.assertRaises(ServiceError):
+                service.open_managed_position()
+            with self.assertRaises(ServiceError):
+                service.close_managed_position()
+
+    def test_symbol_change_clears_stale_market_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                default_config(),
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+            service.poll_once(evaluate=False)
+            self.assertIsNotNone(service.get_state()["market"])
+            service.update_settings({"symbol": "BTC"})
+            self.assertIsNone(service.get_state()["market"])
+            with self.assertRaises(ServiceError):
+                service.open_managed_position()
+
+    def test_persisted_managed_position_is_blocked_when_exchange_legs_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            store = PositionStore(Path(temporary) / "position.json")
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=25,
+                bithumb_price=690,
+                binance_price=0.49,
+                usd_krw=1400,
+                source="managed",
+                managed=True,
+            )
+            store.save(position)
+            service = TradingService(
+                default_config(),
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=store,
+                private_api_enabled=True,
+            )
+            service.poll_once(evaluate=False)
+            state = service.get_state()
+            self.assertFalse(state["position"]["hedge_verified"])
+            self.assertIn("position_sync", state["status"]["errors"])
+
+    def test_exchange_signatures_are_redacted_from_errors(self) -> None:
+        message = TradingService._safe_error(
+            RuntimeError("request?timestamp=1&signature=secret-signature&recvWindow=10000")
+        )
+        self.assertNotIn("secret-signature", message)
+        self.assertIn("signature=<redacted>", message)

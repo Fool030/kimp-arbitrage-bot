@@ -1,12 +1,15 @@
 [project]
 name = "kimp-arbitrage-bot"
 version = "0.1.0"
-description = "Kimchi-premium arbitrage bot scaffold for Binance and Bithumb."
+description = "Parallax market-neutral kimchi-premium arbitrage dashboard."
 requires-python = ">=3.11"
 dependencies = [
     "ccxt>=4.4.0",
+    "fastapi>=0.115.0",
     "python-dotenv>=1.0.1",
     "PyYAML>=6.0.2",
+    "requests>=2.32.0",
+    "uvicorn>=0.32.0",
 ]
 
 [project.optional-dependencies]
@@ -17,6 +20,7 @@ dev = [
 
 [project.scripts]
 kimp-bot = "kimp_bot.cli:main"
+kimp-dashboard = "kimp_bot.web:main"
 
 [build-system]
 requires = ["setuptools>=75.0"]
@@ -24,6 +28,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+kimp_bot = ["static/*.html"]
 
 [tool.ruff]
 line-length = 100

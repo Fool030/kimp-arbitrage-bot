@@ -1,70 +1,101 @@
-# kimp-arbitrage-bot
+# Parallax — Market-Neutral Basis
 
-Initial scaffold for a kimchi-premium arbitrage bot using Bithumb spot and Binance futures.
+Bithumb 현물 매수와 Binance USD-M 선물 숏을 같은 수량으로 묶는 김치 프리미엄 재정거래 대시보드입니다. 기본 자산은 XRP이며, 진입 기준은 0%, 청산 기준은 1.5%, Binance 레버리지는 2배입니다.
 
-## Strategy Assumption
+## Safety contract
 
-The first strategy follows the position described in the project request:
+신규 거래에 투입되는 **Bithumb 현물 현금 + Binance 예상 초기 증거금의 합계**는 코드에 고정된 **10,000 KRW**를 넘을 수 없습니다. 기본 9,000 KRW·2배 설정에서는 시장 상황에 따라 대략 현물 6,000 KRW와 선물 증거금 3,000 KRW로 나뉩니다.
 
-- Buy spot crypto on Bithumb.
-- Short the same coin size on Binance futures.
-- Enter when kimchi premium is low.
-- Exit when kimchi premium is higher.
+- 설정 파일과 GUI 모두 10,000 KRW보다 큰 총 자본 예산을 거부합니다.
+- 현재 현물 호가, 선물 호가, USDT/KRW 환율과 레버리지로 두 다리의 자본 사용량을 합산해 수량을 계산합니다.
+- 실제 주문 직전 거래소 호가 단위로 다시 수량을 내림 처리합니다.
+- Bithumb는 현물 다리의 금액 상한을 보장하는 지정가 매수를 사용합니다.
+- 실제 현물 체결 수량만큼만 Binance 숏을 냅니다.
+- Binance 숏 실패 시 이번에 산 현물만 즉시 되팔도록 보상합니다.
+- Binance 레버리지는 1배 또는 2배만 허용합니다.
+- 기존 계좌 포지션은 자동으로 찾아도 `External / Observe only`로 분류하며, 앱이 청산하거나 증액하지 않습니다.
+- 출금 API는 사용하지 않습니다.
 
-That position profits when the Korean market price rises relative to the overseas price. If you want the opposite trade, the entry/exit logic must be changed before live use.
+라이브 주문에는 세 가지 조건이 모두 필요합니다.
 
-## Safety
+1. `config/settings.yaml`의 `live_trading: true`
+2. `.env`의 `KIMP_LIVE_TRADING=true`
+3. 프로세스를 시작한 뒤 GUI에서 `ARM 10000 KRW` 문구로 세션 무장
 
-Live trading is disabled by default in two places:
+하나라도 만족하지 않으면 모든 주문은 시뮬레이션입니다. 자동 거래는 기본적으로 꺼져 있습니다.
 
-- `config/settings.yaml` must set `trading.live_trading: true`.
-- `.env` must set `KIMP_LIVE_TRADING=true`.
+## What the dashboard shows
 
-Even then, live order placement currently raises `NotImplementedError`. This is intentional until balance checks, exchange order precision, minimum notional checks, reduce-only futures closing, and emergency shutdown logic are implemented and tested.
+- Bithumb XRP/KRW와 Binance XRP/USDT 실시간 bid, ask, last
+- 실제 USD/KRW 외환 시세와 데이터 소스·기준 시각
+- Bithumb USDT/KRW는 김프 계산에서 제외하고 USD/KRW 대비 괴리 참고치로만 표시
+- 진입·청산 호가 기준 김치 프리미엄
+- Bithumb KRW/XRP 및 Binance 담보 잔고
+- Binance XRP 숏, 레버리지, 청산가, 미실현 손익
+- 현물 손익, 선물 손익, 프리미엄 손익, 환율 손익, 추정 수수료와 순손익
+- 현재 계좌의 동일 자산 숏(USDT 또는 USDC)과 현물 다리의 정합성
 
-Do not test with real money until dry-run logs, unit tests, and exchange sandbox or testnet checks are complete.
+손익 분해는 다음 항등식으로 맞춰집니다.
 
-## Setup
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-Copy-Item config/settings.example.yaml config/settings.yaml
-Copy-Item .env.example .env
+```text
+Gross P&L = Bithumb spot P&L + Binance short P&L
+          = Kimchi-basis P&L + FX P&L
+Net P&L   = Gross P&L - estimated round-trip fees
 ```
 
-Fill `.env` with API keys and set a temporary `USD_KRW_RATE` if you do not yet have a live FX feed:
+김프 계산은 아래 식만 사용합니다.
 
-```dotenv
-USD_KRW_RATE=1350
+```text
+KIMP (%) = (Bithumb XRP/KRW ÷ (Binance XRP/USDT × actual USD/KRW) - 1) × 100
 ```
+
+USD/KRW는 Yahoo Finance의 `KRW=X` 외환 시장 시세가 1차 소스입니다. 장애 시 [ExchangeRate-API](https://www.exchangerate-api.com)의 일일 USD/KRW를 fallback으로 사용하며, 어느 소스가 적용됐는지 화면에 표시합니다. Bithumb `USDT/KRW`는 이 식에 들어가지 않습니다.
+
+## Install
+
+Python 3.11 이상이 필요합니다.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e '.[dev]'
+cp config/settings.example.yaml config/settings.yaml
+cp .env.example .env
+```
+
+`.env`에 API 키를 입력합니다. Bithumb API 2.0/2.1 키는 `BITHUMB_API_VERSION=2.0`(기본값)으로 JWT 인증을 사용합니다. 구형 API 1.0 키를 유지할 때만 `BITHUMB_API_VERSION=1.0`으로 바꾸세요. 읽기 전용 모니터링에는 잔고·포지션 읽기 권한만 있으면 됩니다. 라이브 테스트를 의도적으로 켤 때만 Bithumb 주문과 Binance Futures 주문 권한을 추가하고, 출금 권한은 켜지 마세요.
 
 ## Run
 
-Fetch one state snapshot and dry-run decision:
+대시보드는 로컬 인터페이스에만 바인딩됩니다.
 
-```powershell
-python -m kimp_bot.cli --once
+```bash
+source .venv/bin/activate
+kimp-dashboard
 ```
 
-Run continuously:
+브라우저에서 [http://127.0.0.1:8765](http://127.0.0.1:8765)를 엽니다.
 
-```powershell
-python -m kimp_bot.cli
+읽기 전용 JSON 스냅샷만 확인하려면:
+
+```bash
+kimp-bot --once
 ```
+
+## Configuration
+
+기본값은 `config/settings.example.yaml`에 있습니다. GUI에서 바꾼 값은 현재 프로세스에만 적용되고 비밀키는 서버 밖으로 전달되지 않습니다. 포지션이 감지된 동안에는 자산 심볼을 변경할 수 없습니다.
+
+`USD/KRW`는 김프 및 환율 손익 계산에 사용되는 실제 외환 시세이고, `USDT/KRW`는 국내 스테이블코인 시장의 괴리 관찰용입니다. Binance에서 기존 `XRP/USDC` 숏이 발견되면 앱은 이를 별도로 표시하지만, Bithumb 현물 인증까지 성공해야 완전한 헤지로 검증하고 손익을 계산합니다.
 
 ## Test
 
-```powershell
-python -m unittest discover
+테스트는 가짜 거래소 객체만 사용하며 실제 주문을 보내지 않습니다.
+
+```bash
+python -m pytest -q
+ruff check src tests
+ruff format --check src tests
 ```
 
-## Next Build Steps
-
-1. Add reliable USD/KRW FX source.
-2. Add Bithumb and Binance balance checks.
-3. Add order precision and minimum notional validation.
-4. Add persistent position/trade journal storage.
-5. Add a dashboard or status endpoint for VPS monitoring.
-6. Add live execution only after dry-run and sandbox verification.
+라이브 전에는 반드시 GUI에서 두 계좌가 모두 `Authenticated`, 포지션이 `Verified`, 오류 패널이 비어 있는지 확인하세요. 한 다리라도 인증 또는 동기화에 실패하면 라이브 주문을 진행하지 마세요.
