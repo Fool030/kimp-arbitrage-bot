@@ -52,9 +52,11 @@ class Executor:
         capital_cap_krw: float,
     ) -> OpenOrderPlan:
         try:
-            amount_step, price_step = self.bithumb.market_steps(snapshot.symbol)
+            spot_amount_step, price_step = self.bithumb.market_steps(snapshot.symbol)
         except Exception:
-            amount_step, price_step = 0.000001, 0.0001
+            spot_amount_step, price_step = 0.000001, 0.0001
+        futures_amount_step = self.binance.base_amount_step(snapshot.symbol)
+        amount_step = max(spot_amount_step, futures_amount_step)
         return build_open_order_plan(
             requested_krw=settings.order_amount_krw,
             spot_ask_krw=snapshot.bithumb.ask,

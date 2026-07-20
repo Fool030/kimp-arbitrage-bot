@@ -1,17 +1,21 @@
+from dataclasses import replace
 from pathlib import Path
 import sys
 import unittest
+
+import ccxt
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from kimp_bot.config import default_config
 from kimp_bot.core import MarketSnapshot, Quote
 from kimp_bot.execution import ExecutionError, Executor
-from kimp_bot.exchanges import OrderFill
+from kimp_bot.exchanges import BinanceFuturesClient, OrderFill
 
 
 class FakeBithumb:
     def __init__(self) -> None:
+        self.buy_calls: list[float] = []
         self.sell_calls: list[float] = []
 
     def market_steps(self, symbol: str) -> tuple[float, float]:
@@ -25,6 +29,7 @@ class FakeBithumb:
         timeout_seconds,
         capital_cap_krw,
     ):
+        self.buy_calls.append(amount)
         return OrderFill("spot-1", amount, limit_price, amount * limit_price, "closed")
 
     def place_market_sell(self, symbol: str, amount: float):
@@ -33,6 +38,9 @@ class FakeBithumb:
 
 
 class FailingBinance:
+    def base_amount_step(self, symbol: str) -> float:
+        return 0.1
+
     def set_leverage(self, symbol: str, leverage: int) -> None:
         pass
 
@@ -52,6 +60,25 @@ class OversizedFillBinance(FailingBinance):
         return OrderFill("short-close", amount, 2.0, amount * 2.0, "closed")
 
 
+class SuccessfulBinance(FailingBinance):
+    def __init__(self) -> None:
+        self.short_calls: list[float] = []
+
+    def place_short(self, symbol: str, amount: float):
+        self.short_calls.append(amount)
+        return OrderFill("short-1", amount, 0.5, amount * 0.5, "closed")
+
+
+class FuturesMarketExchange:
+    precisionMode = ccxt.TICK_SIZE
+
+    def load_markets(self) -> None:
+        pass
+
+    def market(self, symbol: str) -> dict:
+        return {"contractSize": 1.0, "precision": {"amount": 0.1}}
+
+
 def snapshot() -> MarketSnapshot:
     return MarketSnapshot.now(
         "XRP",
@@ -62,6 +89,30 @@ def snapshot() -> MarketSnapshot:
 
 
 class ExecutionTests(unittest.TestCase):
+    def test_binance_base_amount_step_is_expressed_in_xrp(self) -> None:
+        client = BinanceFuturesClient()
+        client.exchange = FuturesMarketExchange()
+
+        self.assertEqual(client.base_amount_step("XRP"), 0.1)
+
+    def test_live_open_uses_same_binance_aligned_base_size_for_both_legs(self) -> None:
+        bithumb = FakeBithumb()
+        binance = SuccessfulBinance()
+        executor = Executor(bithumb, binance, live_trading=True)
+        config = default_config()
+        settings = replace(config.trading, order_amount_krw=5_250)
+
+        result = executor.open_hedged_position(
+            snapshot(),
+            settings,
+            config.risk.max_experiment_krw,
+        )
+
+        self.assertEqual(result.plan.base_size, 4.9)
+        self.assertEqual(bithumb.buy_calls, [4.9])
+        self.assertEqual(binance.short_calls, [4.9])
+        self.assertEqual(bithumb.sell_calls, [])
+
     def test_dry_run_uses_capped_equal_size_legs(self) -> None:
         bithumb = FakeBithumb()
         executor = Executor(bithumb, FailingBinance(), live_trading=False)

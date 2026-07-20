@@ -405,6 +405,20 @@ class BinanceFuturesClient:
             raise ValueError("Leverage is hard-limited to 1x or 2x")
         self.exchange.set_leverage(leverage, self.market_symbol(symbol))
 
+    def base_amount_step(self, symbol: str) -> float:
+        market_symbol = self.market_symbol(symbol)
+        self.exchange.load_markets()
+        market = self.exchange.market(market_symbol)
+        contract_size = _number(market.get("contractSize"), 1.0) or 1.0
+        amount_precision = _number((market.get("precision") or {}).get("amount"))
+        if amount_precision <= 0:
+            raise RuntimeError(f"Binance amount precision is unavailable for {market_symbol}")
+        if self.exchange.precisionMode == ccxt.TICK_SIZE:
+            contract_step = amount_precision
+        else:
+            contract_step = 10 ** (-int(amount_precision))
+        return contract_step * contract_size
+
     def place_short(self, symbol: str, base_amount: float) -> OrderFill:
         return self._place_futures_order(symbol, "sell", base_amount, reduce_only=False)
 

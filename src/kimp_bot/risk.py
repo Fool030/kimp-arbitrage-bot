@@ -57,7 +57,11 @@ def build_open_order_plan(
         limit_price += price_quantum
     futures_margin_per_base = (futures_price * fx_rate * price_multiplier) / Decimal(leverage)
     committed_capital_per_base = limit_price + futures_margin_per_base
-    size = (requested / committed_capital_per_base).quantize(amount_quantum, rounding=ROUND_DOWN)
+    size = (
+        (requested / committed_capital_per_base / amount_quantum)
+        .to_integral_value(rounding=ROUND_DOWN)
+        * amount_quantum
+    )
     maximum_spot_spend = size * limit_price
     maximum_futures_margin = size * futures_margin_per_base
     maximum_committed_capital = maximum_spot_spend + maximum_futures_margin
