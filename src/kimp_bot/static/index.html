@@ -330,7 +330,7 @@
         <div class="brand-sub">Korean premium arbitrage</div>
       </div>
       <div class="header-actions">
-        <div class="cap-pill">Capital cap · ₩10,000</div>
+        <div id="capitalCapLabel" class="cap-pill">Capital cap · —</div>
         <div class="status-pill"><span id="connectionDot" class="dot"></span><span id="connectionText">Connecting</span></div>
       </div>
     </header>
@@ -464,9 +464,9 @@
             </article>
 
             <article class="panel">
-              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Risk envelope</div><div class="panel-subtitle">Hard limits enforced server-side</div></div><div class="panel-meta">Live guardrails</div></div>
+              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Risk envelope</div><div class="panel-subtitle">Configured limits enforced server-side</div></div><div class="panel-meta">Live guardrails</div></div>
               <div class="risk-meters">
-                <div class="risk-meter"><div id="capitalMeter" class="meter-ring" role="progressbar" aria-label="Capital budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="configuredAmount" class="meter-value">—</span></div><span>of ₩10,000</span></div>
+                <div class="risk-meter"><div id="capitalMeter" class="meter-ring" role="progressbar" aria-label="Capital budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="configuredAmount" class="meter-value">—</span></div><span id="capitalLimitLabel">of —</span></div>
                 <div class="risk-meter"><div id="entryMeter" class="meter-ring" role="progressbar" aria-label="Daily entries used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="dailyEntries" class="meter-value">—</span></div><span>Daily entries</span></div>
                 <div class="risk-meter"><div id="leverageMeter" class="meter-ring" role="progressbar" aria-label="Maximum leverage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="riskLeverage" class="meter-value">—</span></div><span>of 2× max</span></div>
               </div>
@@ -519,7 +519,8 @@
               <div class="field full"><label for="symbol">Asset</label><input id="symbol" name="symbol" value="XRP" maxlength="12"></div>
               <div class="field"><label for="entry">Entry premium</label><input id="entry" name="entry_kimp_below_pct" type="number" step="0.05"></div>
               <div class="field"><label for="exit">Exit premium</label><input id="exit" name="exit_kimp_above_pct" type="number" step="0.05"></div>
-              <div class="field"><label for="amount">Capital budget · KRW</label><input id="amount" name="order_amount_krw" type="number" min="1" max="10000"></div>
+              <div class="field"><label for="capitalCap">Maximum capital · KRW</label><input id="capitalCap" name="max_experiment_krw" type="number" min="1" step="1"></div>
+              <div class="field"><label for="amount">Capital budget · KRW</label><input id="amount" name="order_amount_krw" type="number" min="1" step="1"></div>
               <div class="field"><label for="leverage">Leverage</label><select id="leverage" name="leverage"><option value="1">1×</option><option value="2">2×</option></select></div>
               <div class="field"><label for="slippage">Slippage · bps</label><input id="slippage" name="max_slippage_bps" type="number" min="0" max="200"></div>
               <div class="field"><label for="interval">Refresh · sec</label><input id="interval" name="poll_interval_seconds" type="number" min="1" max="60"></div>
@@ -728,11 +729,12 @@
     }
 
     function renderRiskMeters(next) {
-      const capitalLimit = Number(next.risk.hard_max_experiment_krw || 10000);
+      const capitalLimit = Number(next.risk.max_experiment_krw);
       const capitalProgress = Number(next.settings.order_amount_krw) / capitalLimit * 100;
       const entryProgress = next.risk.max_daily_entries ? Number(next.risk.daily_entries) / Number(next.risk.max_daily_entries) * 100 : 0;
       const leverageProgress = Number(next.settings.leverage) / 2 * 100;
       set('configuredAmount', krw(next.settings.order_amount_krw)); set('dailyEntries', `${next.risk.daily_entries} / ${next.risk.max_daily_entries}`); set('riskLeverage', `${fmt(next.settings.leverage, 0)}×`);
+      set('capitalCapLabel', `Capital cap · ${krw(capitalLimit)}`); set('capitalLimitLabel', `of ${krw(capitalLimit)}`);
       setMeter('capitalMeter', capitalProgress); setMeter('entryMeter', entryProgress); setMeter('leverageMeter', leverageProgress);
     }
 
@@ -823,11 +825,13 @@
       const errors = Object.values(status.errors || {});
       set('errorBox', errors.join(' · ')); $('errorBox').classList.toggle('show', errors.length > 0);
       renderActivity(next.activity || []);
-      if (!formInitialized) { populateForm(settings); formInitialized = true; }
+      if (!formInitialized) { populateForm(settings, next.risk); formInitialized = true; }
     }
 
-    function populateForm(s) {
+    function populateForm(s, risk) {
       $('symbol').value = s.symbol; $('entry').value = s.entry_kimp_below_pct; $('exit').value = s.exit_kimp_above_pct;
+      $('capitalCap').value = risk.max_experiment_krw;
+      $('amount').max = String(risk.max_experiment_krw);
       $('amount').value = s.order_amount_krw; $('leverage').value = s.leverage; $('slippage').value = s.max_slippage_bps;
       $('interval').value = s.poll_interval_seconds; $('stopEnabled').checked = s.stop_loss_enabled; $('stopLoss').value = s.stop_loss_kimp_below_pct;
     }
@@ -859,12 +863,14 @@
     document.querySelectorAll('[data-balance-focus]').forEach(button => button.addEventListener('click', () => {
       balanceFocus = button.dataset.balanceFocus; if (state) renderLiquidity(state);
     }));
+    $('capitalCap').addEventListener('input', () => { $('amount').max = $('capitalCap').value; });
 
     $('settingsForm').addEventListener('submit', async event => {
       event.preventDefault();
       const changes = {
         symbol: $('symbol').value.trim().toUpperCase(),
         entry_kimp_below_pct: Number($('entry').value), exit_kimp_above_pct: Number($('exit').value),
+        max_experiment_krw: Number($('capitalCap').value),
         order_amount_krw: Number($('amount').value), leverage: Number($('leverage').value),
         max_slippage_bps: Number($('slippage').value), poll_interval_seconds: Number($('interval').value),
         stop_loss_enabled: $('stopEnabled').checked, stop_loss_kimp_below_pct: Number($('stopLoss').value)
@@ -880,7 +886,7 @@
         else { const phrase = window.prompt(`Type exactly: ${state.risk.arm_phrase}`); if (phrase != null) render(await api('/api/control/arm', {method:'POST', body:JSON.stringify({phrase})})); }
       } catch (error) { toast(error.message); }
     });
-    $('openBtn').addEventListener('click', async () => { if (!window.confirm(`Open a ${state.status.live_mode ? 'LIVE' : 'SIMULATED'} hedge? Spot cash plus futures margin is capped at ₩10,000.`)) return; try { render(await api('/api/trades/open', {method:'POST'})); toast('Hedge opened'); } catch (error) { toast(error.message); } });
+    $('openBtn').addEventListener('click', async () => { if (!window.confirm(`Open a ${state.status.live_mode ? 'LIVE' : 'SIMULATED'} hedge? Spot cash plus futures margin is capped at ${krw(state.risk.max_experiment_krw)}.`)) return; try { render(await api('/api/trades/open', {method:'POST'})); toast('Hedge opened'); } catch (error) { toast(error.message); } });
     $('closeBtn').addEventListener('click', async () => { if (!window.confirm('Close the app-managed hedge on both exchanges?')) return; try { render(await api('/api/trades/close', {method:'POST'})); toast('Hedge closed'); } catch (error) { toast(error.message); } });
 
     refresh();

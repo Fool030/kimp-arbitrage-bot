@@ -17,7 +17,14 @@ class FakeBithumb:
     def market_steps(self, symbol: str) -> tuple[float, float]:
         return 0.0001, 0.01
 
-    def place_limit_buy(self, symbol, amount, limit_price, timeout_seconds):
+    def place_limit_buy(
+        self,
+        symbol,
+        amount,
+        limit_price,
+        timeout_seconds,
+        capital_cap_krw,
+    ):
         return OrderFill("spot-1", amount, limit_price, amount * limit_price, "closed")
 
     def place_market_sell(self, symbol: str, amount: float):
@@ -58,7 +65,12 @@ class ExecutionTests(unittest.TestCase):
     def test_dry_run_uses_capped_equal_size_legs(self) -> None:
         bithumb = FakeBithumb()
         executor = Executor(bithumb, FailingBinance(), live_trading=False)
-        result = executor.open_hedged_position(snapshot(), default_config().trading)
+        config = default_config()
+        result = executor.open_hedged_position(
+            snapshot(),
+            config.trading,
+            config.risk.max_experiment_krw,
+        )
         self.assertFalse(result.live)
         self.assertEqual(result.matched_size, result.plan.base_size)
         self.assertLessEqual(result.plan.maximum_committed_capital_krw, 10_000)
@@ -68,8 +80,13 @@ class ExecutionTests(unittest.TestCase):
     def test_spot_is_compensated_when_futures_hedge_fails(self) -> None:
         bithumb = FakeBithumb()
         executor = Executor(bithumb, FailingBinance(), live_trading=True)
+        config = default_config()
         with self.assertRaises(ExecutionError) as caught:
-            executor.open_hedged_position(snapshot(), default_config().trading)
+            executor.open_hedged_position(
+                snapshot(),
+                config.trading,
+                config.risk.max_experiment_krw,
+            )
         self.assertIn("RuntimeError: test hedge failure", str(caught.exception))
         self.assertEqual(len(bithumb.sell_calls), 1)
         self.assertGreater(bithumb.sell_calls[0], 0)
@@ -78,7 +95,12 @@ class ExecutionTests(unittest.TestCase):
         bithumb = FakeBithumb()
         binance = OversizedFillBinance()
         executor = Executor(bithumb, binance, live_trading=True)
+        config = default_config()
         with self.assertRaises(ExecutionError):
-            executor.open_hedged_position(snapshot(), default_config().trading)
+            executor.open_hedged_position(
+                snapshot(),
+                config.trading,
+                config.risk.max_experiment_krw,
+            )
         self.assertEqual(len(bithumb.sell_calls), 1)
         self.assertEqual(len(binance.close_calls), 1)

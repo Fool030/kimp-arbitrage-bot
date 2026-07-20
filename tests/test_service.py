@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 import sys
 import tempfile
@@ -72,6 +73,27 @@ class AccountFx:
 
 
 class ServiceTests(unittest.TestCase):
+    def test_cap_can_be_updated_and_change_disarms_live_session(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+            service.arm_session("ARM 10000 KRW")
+            service.update_settings({"max_experiment_krw": 12_000, "order_amount_krw": 11_000})
+
+            state = service.get_state()
+            self.assertEqual(state["risk"]["max_experiment_krw"], 12_000)
+            self.assertEqual(state["settings"]["order_amount_krw"], 11_000)
+            self.assertEqual(state["risk"]["arm_phrase"], "ARM 12000 KRW")
+            self.assertFalse(state["status"]["session_armed"])
+
     def test_existing_account_hedge_is_detected_and_observe_only(self) -> None:
         bithumb = AccountBithumb()
         fx = AccountFx()

@@ -45,7 +45,12 @@ class Executor:
         self.binance = binance
         self.live_trading = live_trading
 
-    def plan_open(self, snapshot: MarketSnapshot, settings: TradingConfig) -> OpenOrderPlan:
+    def plan_open(
+        self,
+        snapshot: MarketSnapshot,
+        settings: TradingConfig,
+        capital_cap_krw: float,
+    ) -> OpenOrderPlan:
         try:
             amount_step, price_step = self.bithumb.market_steps(snapshot.symbol)
         except Exception:
@@ -57,6 +62,7 @@ class Executor:
             usd_krw=snapshot.usd_krw.ask,
             slippage_bps=settings.max_slippage_bps,
             leverage=settings.leverage,
+            capital_cap_krw=capital_cap_krw,
             amount_step=amount_step,
             price_step=price_step,
         )
@@ -65,9 +71,10 @@ class Executor:
         self,
         snapshot: MarketSnapshot,
         settings: TradingConfig,
+        capital_cap_krw: float,
     ) -> OpenExecution:
-        plan = self.plan_open(snapshot, settings)
-        assert_live_order_cap(plan.maximum_committed_capital_krw)
+        plan = self.plan_open(snapshot, settings, capital_cap_krw)
+        assert_live_order_cap(plan.maximum_committed_capital_krw, capital_cap_krw)
         if not self.live_trading:
             return OpenExecution(
                 live=False,
@@ -89,10 +96,11 @@ class Executor:
             plan.base_size,
             plan.max_limit_price_krw,
             settings.order_fill_timeout_seconds,
+            capital_cap_krw,
         )
         if spot_fill.filled_base <= 0:
             raise ExecutionError("Bithumb limit order did not fill; no futures order was sent")
-        if spot_fill.cost > 10_000.0:
+        if spot_fill.cost > capital_cap_krw:
             self._compensate_spot(snapshot.symbol, spot_fill)
             raise ExecutionError("Safety invariant tripped after the spot fill; spot was unwound")
 
@@ -111,7 +119,7 @@ class Executor:
         actual_committed_capital = spot_fill.cost + (
             actual_futures_notional * snapshot.usd_krw.ask / plan.leverage
         )
-        if actual_committed_capital > 10_000.0:
+        if actual_committed_capital > capital_cap_krw:
             if futures_fill.filled_base > 0:
                 self.binance.close_short(snapshot.symbol, futures_fill.filled_base)
             self._compensate_spot(snapshot.symbol, spot_fill)

@@ -3,8 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_DOWN
 
-from kimp_bot.config import HARD_MAX_EXPERIMENT_KRW
-
 
 class RiskViolation(ValueError):
     pass
@@ -29,18 +27,21 @@ def build_open_order_plan(
     usd_krw: float,
     slippage_bps: int,
     leverage: int,
+    capital_cap_krw: float,
     amount_step: float = 0.000001,
     price_step: float = 0.0001,
 ) -> OpenOrderPlan:
-    """Cap combined spot cash and estimated futures initial margin at 10,000 KRW."""
+    """Cap combined spot cash and estimated futures margin at the configured limit."""
 
     requested = Decimal(str(requested_krw))
-    hard_cap = Decimal(str(HARD_MAX_EXPERIMENT_KRW))
+    capital_cap = Decimal(str(capital_cap_krw))
     ask = Decimal(str(spot_ask_krw))
     futures_price = Decimal(str(futures_price_usdt))
     fx_rate = Decimal(str(usd_krw))
-    if requested <= 0 or requested > hard_cap:
-        raise RiskViolation(f"Requested amount must be at most {HARD_MAX_EXPERIMENT_KRW:.0f} KRW")
+    if capital_cap <= 0:
+        raise RiskViolation("Capital cap must be positive")
+    if requested <= 0 or requested > capital_cap:
+        raise RiskViolation(f"Requested amount must be at most {capital_cap_krw:.0f} KRW")
     if ask <= 0 or futures_price <= 0 or fx_rate <= 0:
         raise RiskViolation("Spot, futures, and FX prices must be positive")
     if leverage not in {1, 2}:
@@ -62,8 +63,8 @@ def build_open_order_plan(
     maximum_committed_capital = maximum_spot_spend + maximum_futures_margin
     if size <= 0:
         raise RiskViolation("Order size rounds to zero")
-    if maximum_committed_capital > requested or maximum_committed_capital > hard_cap:
-        raise RiskViolation("Internal hard-cap invariant failed")
+    if maximum_committed_capital > requested or maximum_committed_capital > capital_cap:
+        raise RiskViolation("Internal capital-cap invariant failed")
     return OpenOrderPlan(
         requested_krw=float(requested),
         max_limit_price_krw=float(limit_price),
@@ -75,8 +76,9 @@ def build_open_order_plan(
     )
 
 
-def assert_live_order_cap(amount_krw: float) -> None:
-    if amount_krw <= 0 or amount_krw > HARD_MAX_EXPERIMENT_KRW:
+def assert_live_order_cap(amount_krw: float, capital_cap_krw: float) -> None:
+    if capital_cap_krw <= 0 or amount_krw <= 0 or amount_krw > capital_cap_krw:
         raise RiskViolation(
-            f"Live trade blocked: {amount_krw:.2f} KRW exceeds the capital envelope"
+            f"Live trade blocked: {amount_krw:.2f} KRW exceeds the "
+            f"{capital_cap_krw:.2f} KRW capital envelope"
         )

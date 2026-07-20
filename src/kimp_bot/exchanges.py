@@ -8,7 +8,6 @@ from typing import Any
 import ccxt
 
 from kimp_bot.bithumb_v2 import BithumbV2Error, BithumbV2PrivateClient
-from kimp_bot.config import HARD_MAX_EXPERIMENT_KRW
 from kimp_bot.core import Quote
 
 
@@ -170,15 +169,18 @@ class BithumbSpotClient:
         amount: float,
         limit_price: float,
         timeout_seconds: int,
+        capital_cap_krw: float,
     ) -> OrderFill:
         market = self.market_symbol(symbol)
         precise_amount = float(self.exchange.amount_to_precision(market, amount))
         precise_price = float(self.exchange.price_to_precision(market, limit_price))
-        if precise_amount * precise_price > HARD_MAX_EXPERIMENT_KRW:
-            capped_amount = HARD_MAX_EXPERIMENT_KRW / precise_price
+        if precise_amount * precise_price > capital_cap_krw:
+            capped_amount = capital_cap_krw / precise_price
             precise_amount = float(self.exchange.amount_to_precision(market, capped_amount))
-        if precise_amount <= 0 or precise_amount * precise_price > HARD_MAX_EXPERIMENT_KRW:
-            raise ValueError("Bithumb order blocked by the immutable 10,000 KRW cap")
+        if precise_amount <= 0 or precise_amount * precise_price > capital_cap_krw:
+            raise ValueError(
+                f"Bithumb order blocked by the configured {capital_cap_krw:,.0f} KRW cap"
+            )
         if self.private_v2 is not None:
             order = self.private_v2.create_order(
                 {
