@@ -427,6 +427,7 @@ class TradingService:
                 usd_krw=snapshot.usd_krw.last,
                 source="managed" if result.live else "simulation",
                 managed=True,
+                entry_estimated=result.entry_estimated,
                 hedge_verified=True,
             )
             with self._lock:

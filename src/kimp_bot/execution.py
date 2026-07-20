@@ -22,6 +22,7 @@ class OpenExecution:
     spot_order_id: str
     futures_order_id: str
     message: str
+    entry_estimated: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,8 +116,11 @@ class Executor:
                 f"Binance error: {exc.__class__.__name__}: {exc}"
             ) from exc
 
+        bithumb_fill_price = spot_fill.average_price or snapshot.bithumb.ask
+        binance_fill_price = futures_fill.average_price or snapshot.binance.ask
+        entry_estimated = spot_fill.average_price <= 0 or futures_fill.average_price <= 0
         actual_futures_notional = futures_fill.cost or (
-            futures_fill.filled_base * futures_fill.average_price
+            futures_fill.filled_base * binance_fill_price
         )
         actual_committed_capital = spot_fill.cost + (
             actual_futures_notional * snapshot.usd_krw.ask / plan.leverage
@@ -142,11 +146,12 @@ class Executor:
             live=True,
             plan=plan,
             matched_size=matched_size,
-            bithumb_fill_price=spot_fill.average_price,
-            binance_fill_price=futures_fill.average_price,
+            bithumb_fill_price=bithumb_fill_price,
+            binance_fill_price=binance_fill_price,
             spot_order_id=spot_fill.order_id,
             futures_order_id=futures_fill.order_id,
             message=f"Live hedge opened: {matched_size:g} {snapshot.symbol}",
+            entry_estimated=entry_estimated,
         )
 
     def close_hedged_position(

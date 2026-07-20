@@ -457,15 +457,25 @@ class BinanceFuturesClient:
             None,
             params,
         )
-        if order.get("id") and order.get("filled") is None:
-            order = self.exchange.fetch_order(str(order["id"]), market_symbol)
+        average = _number(order.get("average"), _number(order.get("price")))
+        filled_missing = order.get("filled") is None
+        if order.get("id") and (filled_missing or average <= 0):
+            try:
+                order = self.exchange.fetch_order(str(order["id"]), market_symbol)
+            except ccxt.BaseError:
+                if filled_missing:
+                    raise
         filled_contracts = _number(order.get("filled"), precise_contracts)
         average = _number(order.get("average"), _number(order.get("price")))
+        filled_base = filled_contracts * contract_size
+        cost = _number(order.get("cost"))
+        if average <= 0 and filled_base > 0 and cost > 0:
+            average = cost / filled_base
         return OrderFill(
             order_id=str(order.get("id", "unknown")),
-            filled_base=filled_contracts * contract_size,
+            filled_base=filled_base,
             average_price=average,
-            cost=_number(order.get("cost"), filled_contracts * contract_size * average),
+            cost=cost or filled_base * average,
             status=str(order.get("status", "unknown")),
         )
 
