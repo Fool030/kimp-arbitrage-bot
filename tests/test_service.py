@@ -105,7 +105,53 @@ class EstimatedOpenExecutor:
         )
 
 
+def simulated_managed_service(path: Path) -> TradingService:
+    service = TradingService(
+        default_config(),
+        bithumb=AccountBithumb(),
+        binance=AccountBinance(),
+        fx=AccountFx(),
+        store=PositionStore(path),
+        private_api_enabled=False,
+    )
+    service._market = MarketSnapshot.now(
+        "XRP",
+        Quote(bid=0.5, ask=0.501, last=0.5005),
+        Quote(bid=704, ask=705, last=704.5),
+        Quote(bid=1400, ask=1400, last=1400),
+    )
+    position = PositionState(symbol="XRP")
+    position.open(
+        size=4.9,
+        bithumb_price=705,
+        binance_price=0.501,
+        usd_krw=1400,
+        source="simulation",
+        managed=True,
+    )
+    service._position = position
+    return service
+
+
 class ServiceTests(unittest.TestCase):
+    def test_manual_close_disables_automation(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            service = simulated_managed_service(Path(temporary) / "position.json")
+            service.set_automation(True)
+
+            service.close_managed_position()
+
+            self.assertFalse(service.get_state()["status"]["automation_enabled"])
+
+    def test_strategy_close_keeps_automation_enabled(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            service = simulated_managed_service(Path(temporary) / "position.json")
+            service.set_automation(True)
+
+            service.close_managed_position(reason="close")
+
+            self.assertTrue(service.get_state()["status"]["automation_enabled"])
+
     def test_estimated_fill_price_is_saved_as_a_managed_position(self) -> None:
         config = default_config()
         config = replace(config, trading=replace(config.trading, live_trading=True))
