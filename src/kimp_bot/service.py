@@ -462,6 +462,8 @@ class TradingService:
                 raise ServiceError("Managed hedge is not verified on both exchanges")
             snapshot = self._market
             size = self._position.size
+            if reason == "manual":
+                self._automation_enabled = False
             self._trade_in_progress = True
         try:
             result = self.executor.close_hedged_position(snapshot, size)
