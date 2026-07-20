@@ -213,8 +213,7 @@
     .pnl-total { display: flex; align-items: baseline; justify-content: space-between; gap: 15px; margin-bottom: 14px; }
     .pnl-total span:first-child { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .11em; }
     .pnl-total strong { font-size: 27px; font-weight: normal; font-variant-numeric: tabular-nums; }
-    .pnl-chart { position: relative; display: grid; gap: 5px; padding: 7px 0; }
-    .pnl-chart::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--line); }
+    .pnl-chart { position: relative; display: grid; gap: 5px; padding: 7px 0; overflow: hidden; }
     .pnl-bar-row {
       position: relative; display: grid; grid-template-columns: minmax(90px, 1fr) 2.3fr minmax(68px, auto);
       align-items: center; gap: 11px; width: 100%; border: 0; padding: 8px 4px;
@@ -223,9 +222,11 @@
     .pnl-bar-row:hover, .pnl-bar-row:focus-visible { background: rgba(255,255,252,.5); outline: none; }
     .pnl-bar-label { color: var(--muted); font-size: 11px; }
     .pnl-track { position: relative; height: 12px; }
-    .pnl-fill { position: absolute; top: 1px; height: 10px; min-width: 2px; transition: width .28s ease; }
+    .pnl-track::before { content: ""; position: absolute; left: 50%; top: -13px; bottom: -13px; width: 1px; background: var(--line); pointer-events: none; }
+    .pnl-fill { position: absolute; z-index: 1; top: 1px; height: 10px; min-width: 2px; transition: width .28s ease; }
     .pnl-fill.gain { left: 50%; background: var(--green); }
     .pnl-fill.loss { right: 50%; background: var(--accent); }
+    .pnl-fill.flat { min-width: 0; }
     .pnl-bar-value { text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; }
     .pnl-detail { min-height: 34px; margin: 11px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; line-height: 1.45; }
     .fx-plot { margin-top: 8px; }
@@ -681,7 +682,8 @@
         button.setAttribute('aria-label', `${item.label}: ${krw(item.value)}. ${item.detail}`);
         const label = document.createElement('span'); label.className = 'pnl-bar-label'; label.textContent = item.label;
         const track = document.createElement('span'); track.className = 'pnl-track';
-        const fill = document.createElement('span'); fill.className = `pnl-fill ${item.value >= 0 ? 'gain' : 'loss'}`; fill.style.width = `${Math.abs(item.value) / maximum * 48}%`; track.append(fill);
+        const direction = item.value > 0 ? 'gain' : item.value < 0 ? 'loss' : 'flat';
+        const fill = document.createElement('span'); fill.className = `pnl-fill ${direction}`; fill.style.width = `${Math.abs(item.value) / maximum * 48}%`; track.append(fill);
         const value = document.createElement('span'); value.className = `pnl-bar-value ${item.value > 0 ? 'positive' : item.value < 0 ? 'negative' : ''}`; value.textContent = krw(item.value);
         button.append(label, track, value);
         button.addEventListener('click', () => { selectedPnlKey = item.key; set('pnlDetail', item.detail); });
