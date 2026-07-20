@@ -2,6 +2,7 @@ from dataclasses import replace
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 
@@ -105,7 +106,28 @@ class EstimatedOpenExecutor:
         )
 
 
-def simulated_managed_service(path: Path) -> TradingService:
+class RecordingNotifier:
+    def __init__(self) -> None:
+        self.messages: list[str] = []
+
+    def send(self, message: str) -> None:
+        self.messages.append(message)
+
+
+class FailingNotifier:
+    def send(self, message: str) -> None:
+        raise RuntimeError("telegram unavailable")
+
+
+class FailingBinance(AccountBinance):
+    def fetch_quote(self, symbol: str) -> Quote:
+        raise RuntimeError("quote feed unavailable")
+
+
+def simulated_managed_service(
+    path: Path,
+    notifier: RecordingNotifier | None = None,
+) -> TradingService:
     service = TradingService(
         default_config(),
         bithumb=AccountBithumb(),
@@ -113,6 +135,7 @@ def simulated_managed_service(path: Path) -> TradingService:
         fx=AccountFx(),
         store=PositionStore(path),
         private_api_enabled=False,
+        notifier=notifier,
     )
     service._market = MarketSnapshot.now(
         "XRP",
@@ -134,6 +157,93 @@ def simulated_managed_service(path: Path) -> TradingService:
 
 
 class ServiceTests(unittest.TestCase):
+    def test_automation_changes_send_notifications(self) -> None:
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = simulated_managed_service(
+                Path(temporary) / "position.json", notifier=notifier
+            )
+
+            service.set_automation(True)
+            service.set_automation(True)
+            service.set_automation(False)
+
+        self.assertEqual(sum("자동매매 ON" in message for message in notifier.messages), 1)
+        self.assertEqual(sum("자동매매 OFF" in message for message in notifier.messages), 1)
+
+    def test_hourly_status_is_sent_once_per_interval(self) -> None:
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                default_config(),
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+                notifier=notifier,
+            )
+            service.set_automation(True)
+            service._last_hourly_notification_at = time.monotonic() - 3601
+
+            service.poll_once(evaluate=False)
+            service.poll_once(evaluate=False)
+
+        hourly = [message for message in notifier.messages if "1시간 상태" in message]
+        self.assertEqual(len(hourly), 1)
+        self.assertIn("현재 김프", hourly[0])
+        self.assertIn("진입 김프", hourly[0])
+        self.assertIn("청산 김프", hourly[0])
+
+    def test_close_notification_contains_trade_and_pnl_details(self) -> None:
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = simulated_managed_service(
+                Path(temporary) / "position.json", notifier=notifier
+            )
+
+            service.close_managed_position(reason="close")
+
+        message = next(message for message in notifier.messages if "hedge 청산" in message)
+        self.assertIn("진입 → 청산 김프", message)
+        self.assertIn("Bithumb 매도 체결가", message)
+        self.assertIn("Binance 숏 청산가", message)
+        self.assertIn("예상 순손익", message)
+
+    def test_repeated_identical_error_sends_one_notification(self) -> None:
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                default_config(),
+                bithumb=AccountBithumb(),
+                binance=FailingBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+                notifier=notifier,
+            )
+
+            with self.assertRaisesRegex(RuntimeError, "quote feed unavailable"):
+                service.poll_once(evaluate=False)
+            with self.assertRaisesRegex(RuntimeError, "quote feed unavailable"):
+                service.poll_once(evaluate=False)
+
+        errors = [message for message in notifier.messages if "KIMP bot 오류" in message]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("binance_market", errors[0])
+        self.assertIn("quote feed unavailable", errors[0])
+
+    def test_notification_failure_does_not_change_successful_trade_result(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            service = simulated_managed_service(Path(temporary) / "position.json")
+            service.notifier = FailingNotifier()
+
+            service.close_managed_position(reason="close")
+
+        state = service.get_state()
+        self.assertFalse(state["position"]["is_open"])
+        self.assertIn("telegram", state["status"]["errors"])
+
     def test_manual_close_disables_automation(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             service = simulated_managed_service(Path(temporary) / "position.json")
@@ -155,6 +265,7 @@ class ServiceTests(unittest.TestCase):
     def test_estimated_fill_price_is_saved_as_a_managed_position(self) -> None:
         config = default_config()
         config = replace(config, trading=replace(config.trading, live_trading=True))
+        notifier = RecordingNotifier()
         with tempfile.TemporaryDirectory() as temporary:
             store = PositionStore(Path(temporary) / "position.json")
             service = TradingService(
@@ -164,6 +275,7 @@ class ServiceTests(unittest.TestCase):
                 fx=AccountFx(),
                 store=store,
                 private_api_enabled=False,
+                notifier=notifier,
             )
             service._market = MarketSnapshot.now(
                 "XRP",
@@ -183,6 +295,11 @@ class ServiceTests(unittest.TestCase):
             self.assertTrue(state["position"]["managed"])
             self.assertTrue(state["position"]["entry_estimated"])
             self.assertIsNotNone(store.load())
+            message = next(message for message in notifier.messages if "KIMP hedge 체결" in message)
+            self.assertIn("진입 김프", message)
+            self.assertIn("Bithumb 매수 체결가", message)
+            self.assertIn("Binance 숏 체결가", message)
+            self.assertIn("예상 투입자본", message)
 
     def test_cap_can_be_updated_and_change_disarms_live_session(self) -> None:
         config = default_config()
