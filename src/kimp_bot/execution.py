@@ -101,7 +101,8 @@ class Executor:
         except Exception as exc:
             self._compensate_spot(snapshot.symbol, spot_fill)
             raise ExecutionError(
-                "Binance hedge failed after the spot fill; acquired spot was sold back"
+                "Binance hedge failed after the spot fill; acquired spot was sold back. "
+                f"Binance error: {exc.__class__.__name__}: {exc}"
             ) from exc
 
         actual_futures_notional = futures_fill.cost or (

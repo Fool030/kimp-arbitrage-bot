@@ -68,8 +68,9 @@ class ExecutionTests(unittest.TestCase):
     def test_spot_is_compensated_when_futures_hedge_fails(self) -> None:
         bithumb = FakeBithumb()
         executor = Executor(bithumb, FailingBinance(), live_trading=True)
-        with self.assertRaises(ExecutionError):
+        with self.assertRaises(ExecutionError) as caught:
             executor.open_hedged_position(snapshot(), default_config().trading)
+        self.assertIn("RuntimeError: test hedge failure", str(caught.exception))
         self.assertEqual(len(bithumb.sell_calls), 1)
         self.assertGreater(bithumb.sell_calls[0], 0)
 
