@@ -2,11 +2,11 @@ trading:
   # The GUI allows changing these values at runtime.
   symbol: XRP
   # Combined Bithumb spot cash + estimated Binance initial margin.
-  order_amount_krw: 9000
+  order_amount_krw: 10000
   poll_interval_seconds: 3
   entry_kimp_below_pct: 0.0
   exit_kimp_above_pct: 1.5
-  stop_loss_enabled: true
+  stop_loss_enabled: false
   stop_loss_kimp_below_pct: -1.5
   leverage: 2
   max_slippage_bps: 40
@@ -15,7 +15,7 @@ trading:
   auto_trade: false
 
   # Also requires KIMP_LIVE_TRADING=true and per-session GUI arming.
-  live_trading: false
+  live_trading: true
 
 exchanges:
   binance:
