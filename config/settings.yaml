@@ -25,6 +25,8 @@ exchanges:
 
 risk:
   require_session_arm: true
+  # Combined Bithumb spot cash + estimated Binance initial margin.
+  max_experiment_krw: 10000
   max_daily_entries: 3
   min_krw_balance: 5000
   min_usdt_balance: 5

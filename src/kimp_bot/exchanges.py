@@ -8,7 +8,6 @@ from typing import Any
 import ccxt
 
 from kimp_bot.bithumb_v2 import BithumbV2Error, BithumbV2PrivateClient
-from kimp_bot.config import HARD_MAX_EXPERIMENT_KRW
 from kimp_bot.core import Quote
 
 
@@ -170,15 +169,18 @@ class BithumbSpotClient:
         amount: float,
         limit_price: float,
         timeout_seconds: int,
+        capital_cap_krw: float,
     ) -> OrderFill:
         market = self.market_symbol(symbol)
         precise_amount = float(self.exchange.amount_to_precision(market, amount))
         precise_price = float(self.exchange.price_to_precision(market, limit_price))
-        if precise_amount * precise_price > HARD_MAX_EXPERIMENT_KRW:
-            capped_amount = HARD_MAX_EXPERIMENT_KRW / precise_price
+        if precise_amount * precise_price > capital_cap_krw:
+            capped_amount = capital_cap_krw / precise_price
             precise_amount = float(self.exchange.amount_to_precision(market, capped_amount))
-        if precise_amount <= 0 or precise_amount * precise_price > HARD_MAX_EXPERIMENT_KRW:
-            raise ValueError("Bithumb order blocked by the immutable 10,000 KRW cap")
+        if precise_amount <= 0 or precise_amount * precise_price > capital_cap_krw:
+            raise ValueError(
+                f"Bithumb order blocked by the configured {capital_cap_krw:,.0f} KRW cap"
+            )
         if self.private_v2 is not None:
             order = self.private_v2.create_order(
                 {
@@ -403,6 +405,20 @@ class BinanceFuturesClient:
             raise ValueError("Leverage is hard-limited to 1x or 2x")
         self.exchange.set_leverage(leverage, self.market_symbol(symbol))
 
+    def base_amount_step(self, symbol: str) -> float:
+        market_symbol = self.market_symbol(symbol)
+        self.exchange.load_markets()
+        market = self.exchange.market(market_symbol)
+        contract_size = _number(market.get("contractSize"), 1.0) or 1.0
+        amount_precision = _number((market.get("precision") or {}).get("amount"))
+        if amount_precision <= 0:
+            raise RuntimeError(f"Binance amount precision is unavailable for {market_symbol}")
+        if self.exchange.precisionMode == ccxt.TICK_SIZE:
+            contract_step = amount_precision
+        else:
+            contract_step = 10 ** (-int(amount_precision))
+        return contract_step * contract_size
+
     def place_short(self, symbol: str, base_amount: float) -> OrderFill:
         return self._place_futures_order(symbol, "sell", base_amount, reduce_only=False)
 
@@ -441,15 +457,25 @@ class BinanceFuturesClient:
             None,
             params,
         )
-        if order.get("id") and order.get("filled") is None:
-            order = self.exchange.fetch_order(str(order["id"]), market_symbol)
+        average = _number(order.get("average"), _number(order.get("price")))
+        filled_missing = order.get("filled") is None
+        if order.get("id") and (filled_missing or average <= 0):
+            try:
+                order = self.exchange.fetch_order(str(order["id"]), market_symbol)
+            except ccxt.BaseError:
+                if filled_missing:
+                    raise
         filled_contracts = _number(order.get("filled"), precise_contracts)
         average = _number(order.get("average"), _number(order.get("price")))
+        filled_base = filled_contracts * contract_size
+        cost = _number(order.get("cost"))
+        if average <= 0 and filled_base > 0 and cost > 0:
+            average = cost / filled_base
         return OrderFill(
             order_id=str(order.get("id", "unknown")),
-            filled_base=filled_contracts * contract_size,
+            filled_base=filled_base,
             average_price=average,
-            cost=_number(order.get("cost"), filled_contracts * contract_size * average),
+            cost=cost or filled_base * average,
             status=str(order.get("status", "unknown")),
         )
 

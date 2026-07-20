@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 import sys
 import tempfile
@@ -7,9 +8,11 @@ from datetime import datetime, timezone
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from kimp_bot.config import default_config
-from kimp_bot.core import Quote
+from kimp_bot.core import MarketSnapshot, Quote
+from kimp_bot.execution import OpenExecution
 from kimp_bot.exchanges import FuturesAccount, FuturesPosition, SpotAccount
 from kimp_bot.fx import FxRate
+from kimp_bot.risk import OpenOrderPlan
 from kimp_bot.service import ServiceError, TradingService
 from kimp_bot.state import PositionState, PositionStore
 
@@ -71,7 +74,91 @@ class AccountFx:
         )
 
 
+class EstimatedOpenExecutor:
+    live_trading = True
+
+    def __init__(self) -> None:
+        self.plan = OpenOrderPlan(
+            requested_krw=5_250,
+            max_limit_price_krw=705,
+            base_size=4.9,
+            maximum_spot_spend_krw=3_454.5,
+            maximum_futures_margin_krw=1_725,
+            maximum_committed_capital_krw=5_179.5,
+            leverage=2,
+        )
+
+    def plan_open(self, snapshot, settings, capital_cap_krw) -> OpenOrderPlan:
+        return self.plan
+
+    def open_hedged_position(self, snapshot, settings, capital_cap_krw) -> OpenExecution:
+        return OpenExecution(
+            live=True,
+            plan=self.plan,
+            matched_size=4.9,
+            bithumb_fill_price=705,
+            binance_fill_price=0.501,
+            spot_order_id="spot-1",
+            futures_order_id="short-1",
+            message="Live hedge opened: 4.9 XRP",
+            entry_estimated=True,
+        )
+
+
 class ServiceTests(unittest.TestCase):
+    def test_estimated_fill_price_is_saved_as_a_managed_position(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            store = PositionStore(Path(temporary) / "position.json")
+            service = TradingService(
+                config,
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=store,
+                private_api_enabled=False,
+            )
+            service._market = MarketSnapshot.now(
+                "XRP",
+                Quote(bid=0.5, ask=0.501, last=0.5005),
+                Quote(bid=704, ask=705, last=704.5),
+                Quote(bid=1400, ask=1400, last=1400),
+            )
+            service._spot_account = SpotAccount(krw_free=100_000, krw_total=100_000)
+            service._futures_account = FuturesAccount(usdt_free=100, usdt_total=100)
+            service.executor = EstimatedOpenExecutor()
+            service.arm_session("ARM 10000 KRW")
+
+            service.open_managed_position()
+
+            state = service.get_state()
+            self.assertEqual(state["position"]["source"], "managed")
+            self.assertTrue(state["position"]["managed"])
+            self.assertTrue(state["position"]["entry_estimated"])
+            self.assertIsNotNone(store.load())
+
+    def test_cap_can_be_updated_and_change_disarms_live_session(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+            service.arm_session("ARM 10000 KRW")
+            service.update_settings({"max_experiment_krw": 12_000, "order_amount_krw": 11_000})
+
+            state = service.get_state()
+            self.assertEqual(state["risk"]["max_experiment_krw"], 12_000)
+            self.assertEqual(state["settings"]["order_amount_krw"], 11_000)
+            self.assertEqual(state["risk"]["arm_phrase"], "ARM 12000 KRW")
+            self.assertFalse(state["status"]["session_armed"])
+
     def test_existing_account_hedge_is_detected_and_observe_only(self) -> None:
         bithumb = AccountBithumb()
         fx = AccountFx()

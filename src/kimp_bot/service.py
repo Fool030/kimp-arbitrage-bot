@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Any
 
-from kimp_bot.config import AppConfig, HARD_MAX_EXPERIMENT_KRW, _validate
+from kimp_bot.config import AppConfig, _validate
 from kimp_bot.core import (
     Action,
     MarketSnapshot,
@@ -29,9 +29,6 @@ from kimp_bot.exchanges import (
 )
 from kimp_bot.fx import UsdKrwFxClient
 from kimp_bot.state import PositionState, PositionStore
-
-
-ARM_PHRASE = "ARM 10000 KRW"
 
 
 class ServiceError(RuntimeError):
@@ -80,7 +77,11 @@ class TradingService:
         self._activity: deque[dict[str, str]] = deque(maxlen=40)
         self._daily_entry_date = date.today()
         self._daily_entries = 0
-        self._add_activity("System", "Safety envelope loaded — hard cap 10,000 KRW")
+        self._add_activity(
+            "System",
+            f"Safety envelope loaded — configured cap "
+            f"{self.config.risk.max_experiment_krw:,.0f} KRW",
+        )
 
     def start(self) -> None:
         with self._lock:
@@ -314,8 +315,9 @@ class TradingService:
                 raise ServiceError(
                     "Live mode is disabled. Enable it in both settings.yaml and .env, then restart."
                 )
-            if phrase != ARM_PHRASE:
-                raise ServiceError(f'Type exactly "{ARM_PHRASE}" to arm this session')
+            arm_phrase = self._arm_phrase()
+            if phrase != arm_phrase:
+                raise ServiceError(f'Type exactly "{arm_phrase}" to arm this session')
             self._session_armed = True
             self._add_activity("Live session", "Order placement armed for this process only")
 
@@ -347,6 +349,7 @@ class TradingService:
             "max_slippage_bps",
             "order_fill_timeout_seconds",
             "estimated_fee_bps_per_leg",
+            "max_experiment_krw",
         }
         unknown = set(changes) - allowed
         if unknown:
@@ -356,13 +359,30 @@ class TradingService:
                 if self._position.is_open:
                     raise ServiceError("Cannot change asset while a position is detected")
             try:
-                candidate = replace(self.settings, **changes)
-                validated = _validate(replace(self.config, trading=candidate))
+                trading_changes = {
+                    key: value for key, value in changes.items() if key != "max_experiment_krw"
+                }
+                candidate_trading = replace(self.settings, **trading_changes)
+                candidate_risk = self.config.risk
+                if "max_experiment_krw" in changes:
+                    candidate_risk = replace(
+                        candidate_risk,
+                        max_experiment_krw=changes["max_experiment_krw"],
+                    )
+                validated = _validate(
+                    replace(self.config, trading=candidate_trading, risk=candidate_risk)
+                )
             except (TypeError, ValueError) as exc:
                 raise ServiceError(str(exc)) from exc
+            capital_cap_changed = (
+                validated.risk.max_experiment_krw != self.config.risk.max_experiment_krw
+            )
             self.config = validated
             self.settings = validated.trading
             self.executor.live_trading = validated.trading.live_trading
+            if capital_cap_changed:
+                self._session_armed = False
+                self._automation_enabled = False
             if self._market and self._market.symbol != self.settings.symbol:
                 self._market = None
                 self._spot_account = None
@@ -383,7 +403,9 @@ class TradingService:
             if self._roll_daily_counter() >= self.config.risk.max_daily_entries:
                 raise ServiceError("Daily entry limit reached")
             snapshot = self._market
-            plan = self.executor.plan_open(snapshot, self.settings)
+            settings = self.settings
+            capital_cap_krw = self.config.risk.max_experiment_krw
+            plan = self.executor.plan_open(snapshot, settings, capital_cap_krw)
             if self.config.trading.live_trading:
                 self._assert_balances(
                     plan.base_size,
@@ -392,7 +414,11 @@ class TradingService:
                 )
             self._trade_in_progress = True
         try:
-            result = self.executor.open_hedged_position(snapshot, self.settings)
+            result = self.executor.open_hedged_position(
+                snapshot,
+                settings,
+                capital_cap_krw,
+            )
             position = PositionState(symbol=snapshot.symbol)
             position.open(
                 size=result.matched_size,
@@ -401,6 +427,7 @@ class TradingService:
                 usd_krw=snapshot.usd_krw.last,
                 source="managed" if result.live else "simulation",
                 managed=True,
+                entry_estimated=result.entry_estimated,
                 hedge_verified=True,
             )
             with self._lock:
@@ -517,10 +544,10 @@ class TradingService:
                 "pnl": asdict(pnl) if pnl else None,
                 "settings": asdict(self.settings),
                 "risk": {
-                    "hard_max_experiment_krw": HARD_MAX_EXPERIMENT_KRW,
+                    "max_experiment_krw": self.config.risk.max_experiment_krw,
                     "daily_entries": self._roll_daily_counter(),
                     "max_daily_entries": self.config.risk.max_daily_entries,
-                    "arm_phrase": ARM_PHRASE,
+                    "arm_phrase": self._arm_phrase(),
                     "external_positions_observe_only": True,
                 },
                 "activity": list(self._activity),
@@ -583,6 +610,9 @@ class TradingService:
                 "message": message,
             }
         )
+
+    def _arm_phrase(self) -> str:
+        return f"ARM {self.config.risk.max_experiment_krw:g} KRW"
 
     @staticmethod
     def _safe_error(exc: Exception) -> str:

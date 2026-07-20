@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 import yaml
 
 
-HARD_MAX_EXPERIMENT_KRW = 10_000.0
+DEFAULT_MAX_EXPERIMENT_KRW = 10_000.0
 DEFAULT_ORDER_AMOUNT_KRW = 9_000.0
 
 
@@ -32,6 +32,7 @@ class TradingConfig:
 @dataclass(frozen=True)
 class RiskConfig:
     require_session_arm: bool = True
+    max_experiment_krw: float = DEFAULT_MAX_EXPERIMENT_KRW
     max_daily_entries: int = 3
     min_krw_balance: float = 5_000.0
     min_usdt_balance: float = 5.0
@@ -59,13 +60,14 @@ def _mapping(value: object, name: str) -> dict:
 
 def _validate(config: AppConfig) -> AppConfig:
     trading = config.trading
+    capital_cap = config.risk.max_experiment_krw
     symbol = trading.symbol.strip().upper()
     if not symbol or not symbol.isalnum():
         raise ValueError("trading.symbol must contain only letters and numbers")
-    if not 0 < trading.order_amount_krw <= HARD_MAX_EXPERIMENT_KRW:
-        raise ValueError(
-            f"trading.order_amount_krw must be between 0 and {HARD_MAX_EXPERIMENT_KRW:.0f}"
-        )
+    if capital_cap <= 0:
+        raise ValueError("risk.max_experiment_krw must be positive")
+    if not 0 < trading.order_amount_krw <= capital_cap:
+        raise ValueError(f"trading.order_amount_krw must be between 0 and {capital_cap:.0f}")
     if trading.leverage not in {1, 2}:
         raise ValueError("trading.leverage must be 1 or 2")
     if not 1 <= trading.poll_interval_seconds <= 60:
@@ -148,6 +150,9 @@ def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:
         risk=RiskConfig(
             require_session_arm=bool(
                 risk.get("require_session_arm", defaults.risk.require_session_arm)
+            ),
+            max_experiment_krw=float(
+                risk.get("max_experiment_krw", defaults.risk.max_experiment_krw)
             ),
             max_daily_entries=int(risk.get("max_daily_entries", defaults.risk.max_daily_entries)),
             min_krw_balance=float(risk.get("min_krw_balance", defaults.risk.min_krw_balance)),

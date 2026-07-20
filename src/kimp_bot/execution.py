@@ -22,6 +22,7 @@ class OpenExecution:
     spot_order_id: str
     futures_order_id: str
     message: str
+    entry_estimated: bool = False
 
 
 @dataclass(frozen=True)
@@ -45,11 +46,18 @@ class Executor:
         self.binance = binance
         self.live_trading = live_trading
 
-    def plan_open(self, snapshot: MarketSnapshot, settings: TradingConfig) -> OpenOrderPlan:
+    def plan_open(
+        self,
+        snapshot: MarketSnapshot,
+        settings: TradingConfig,
+        capital_cap_krw: float,
+    ) -> OpenOrderPlan:
         try:
-            amount_step, price_step = self.bithumb.market_steps(snapshot.symbol)
+            spot_amount_step, price_step = self.bithumb.market_steps(snapshot.symbol)
         except Exception:
-            amount_step, price_step = 0.000001, 0.0001
+            spot_amount_step, price_step = 0.000001, 0.0001
+        futures_amount_step = self.binance.base_amount_step(snapshot.symbol)
+        amount_step = max(spot_amount_step, futures_amount_step)
         return build_open_order_plan(
             requested_krw=settings.order_amount_krw,
             spot_ask_krw=snapshot.bithumb.ask,
@@ -57,6 +65,7 @@ class Executor:
             usd_krw=snapshot.usd_krw.ask,
             slippage_bps=settings.max_slippage_bps,
             leverage=settings.leverage,
+            capital_cap_krw=capital_cap_krw,
             amount_step=amount_step,
             price_step=price_step,
         )
@@ -65,9 +74,10 @@ class Executor:
         self,
         snapshot: MarketSnapshot,
         settings: TradingConfig,
+        capital_cap_krw: float,
     ) -> OpenExecution:
-        plan = self.plan_open(snapshot, settings)
-        assert_live_order_cap(plan.maximum_committed_capital_krw)
+        plan = self.plan_open(snapshot, settings, capital_cap_krw)
+        assert_live_order_cap(plan.maximum_committed_capital_krw, capital_cap_krw)
         if not self.live_trading:
             return OpenExecution(
                 live=False,
@@ -89,10 +99,11 @@ class Executor:
             plan.base_size,
             plan.max_limit_price_krw,
             settings.order_fill_timeout_seconds,
+            capital_cap_krw,
         )
         if spot_fill.filled_base <= 0:
             raise ExecutionError("Bithumb limit order did not fill; no futures order was sent")
-        if spot_fill.cost > 10_000.0:
+        if spot_fill.cost > capital_cap_krw:
             self._compensate_spot(snapshot.symbol, spot_fill)
             raise ExecutionError("Safety invariant tripped after the spot fill; spot was unwound")
 
@@ -101,16 +112,20 @@ class Executor:
         except Exception as exc:
             self._compensate_spot(snapshot.symbol, spot_fill)
             raise ExecutionError(
-                "Binance hedge failed after the spot fill; acquired spot was sold back"
+                "Binance hedge failed after the spot fill; acquired spot was sold back. "
+                f"Binance error: {exc.__class__.__name__}: {exc}"
             ) from exc
 
+        bithumb_fill_price = spot_fill.average_price or snapshot.bithumb.ask
+        binance_fill_price = futures_fill.average_price or snapshot.binance.ask
+        entry_estimated = spot_fill.average_price <= 0 or futures_fill.average_price <= 0
         actual_futures_notional = futures_fill.cost or (
-            futures_fill.filled_base * futures_fill.average_price
+            futures_fill.filled_base * binance_fill_price
         )
         actual_committed_capital = spot_fill.cost + (
             actual_futures_notional * snapshot.usd_krw.ask / plan.leverage
         )
-        if actual_committed_capital > 10_000.0:
+        if actual_committed_capital > capital_cap_krw:
             if futures_fill.filled_base > 0:
                 self.binance.close_short(snapshot.symbol, futures_fill.filled_base)
             self._compensate_spot(snapshot.symbol, spot_fill)
@@ -131,11 +146,12 @@ class Executor:
             live=True,
             plan=plan,
             matched_size=matched_size,
-            bithumb_fill_price=spot_fill.average_price,
-            binance_fill_price=futures_fill.average_price,
+            bithumb_fill_price=bithumb_fill_price,
+            binance_fill_price=binance_fill_price,
             spot_order_id=spot_fill.order_id,
             futures_order_id=futures_fill.order_id,
             message=f"Live hedge opened: {matched_size:g} {snapshot.symbol}",
+            entry_estimated=entry_estimated,
         )
 
     def close_hedged_position(
