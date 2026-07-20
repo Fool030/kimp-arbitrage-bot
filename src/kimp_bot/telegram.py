@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from html import escape, unescape
+import re
 from typing import Any, Protocol
 
 import requests
@@ -43,7 +45,8 @@ class TelegramNotifier:
         if not text:
             return
         if len(text) > TELEGRAM_MESSAGE_LIMIT:
-            text = text[: TELEGRAM_MESSAGE_LIMIT - 16] + "\n…(내용 생략)"
+            plain_text = unescape(re.sub(r"<[^>]+>", "", text))
+            text = escape(plain_text[: TELEGRAM_MESSAGE_LIMIT - 16]) + "\n…(내용 생략)"
 
         try:
             response = self.session.post(
@@ -51,6 +54,7 @@ class TelegramNotifier:
                 json={
                     "chat_id": self.chat_id,
                     "text": text,
+                    "parse_mode": "HTML",
                     "disable_web_page_preview": True,
                 },
                 timeout=self.timeout_seconds,

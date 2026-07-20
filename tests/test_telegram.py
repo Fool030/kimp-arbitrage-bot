@@ -44,6 +44,7 @@ class TelegramNotifierTests(unittest.TestCase):
         self.assertEqual(url, "https://api.telegram.org/bottest-token/sendMessage")
         self.assertEqual(payload["chat_id"], "12345")
         self.assertEqual(payload["text"], "상태 알림")
+        self.assertEqual(payload["parse_mode"], "HTML")
         self.assertEqual(timeout, 5.0)
 
     def test_api_error_is_reported_without_exposing_token(self) -> None:

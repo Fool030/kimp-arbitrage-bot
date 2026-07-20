@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import asdict, replace
 from datetime import date, datetime, timezone
+from html import escape
 import os
 import re
 import threading
@@ -273,11 +274,12 @@ class TradingService:
                 ),
             )
             self._notify(
-                "⚠️ 계좌 포지션 감지\n"
-                f"상태: {detail}\n"
-                f"Bithumb 현물: {spot_size:g} {snapshot.symbol}\n"
-                f"Binance 숏: {short_size:g} {snapshot.symbol}\n"
-                "이 포지션은 앱이 청산하지 않는 observe-only 상태입니다."
+                "⚠️ <b>외부 포지션 감지</b>\n"
+                "<code>OBSERVE ONLY</code>\n\n"
+                f"{self._html_line('상태', detail)}\n"
+                f"{self._html_line('Bithumb 현물', f'{spot_size:g} {snapshot.symbol}')}\n"
+                f"{self._html_line('Binance 숏', f'{short_size:g} {snapshot.symbol}')}\n\n"
+                "앱이 생성한 포지션이 아니므로 자동 청산하지 않습니다."
             )
         self._position = external
 
@@ -354,8 +356,9 @@ class TradingService:
             self._session_armed = True
             self._add_activity("Live session", "Order placement armed for this process only")
             self._notify(
-                "🔐 라이브 세션 무장\n"
-                f"자본 한도: {self.config.risk.max_experiment_krw:,.0f} KRW\n"
+                "🔐 <b>라이브 세션 무장</b>\n"
+                "<code>LIVE ORDERS ENABLED</code>\n\n"
+                f"{self._html_line('자본 한도', f'{self.config.risk.max_experiment_krw:,.0f} KRW')}\n\n"
                 "이 프로세스에서 실제 주문이 허용되었습니다."
             )
 
@@ -364,7 +367,11 @@ class TradingService:
             self._session_armed = False
             self._set_automation_state(False, "라이브 세션 무장 해제")
             self._add_activity("Live session", "Disarmed; automation stopped")
-            self._notify("🔓 라이브 세션 무장 해제\n실제 주문과 자동매매가 중지되었습니다.")
+            self._notify(
+                "🔓 <b>라이브 세션 무장 해제</b>\n"
+                "<code>LIVE ORDERS DISABLED</code>\n\n"
+                "실제 주문과 자동매매가 중지되었습니다."
+            )
 
     def set_automation(self, enabled: bool) -> None:
         with self._lock:
@@ -675,82 +682,123 @@ class TradingService:
         self._last_hourly_notification_at = now
         self._notify(self._format_hourly_status(snapshot))
 
+    @staticmethod
+    def _html(value: object) -> str:
+        return escape(str(value), quote=False)
+
+    @classmethod
+    def _html_line(cls, label: str, value: object) -> str:
+        return f"• <b>{cls._html(label)}</b>  <code>{cls._html(value)}</code>"
+
+    @classmethod
+    def _html_pre(cls, *lines: str) -> str:
+        return f"<pre>{cls._html(chr(10).join(lines))}</pre>"
+
     def _format_service_event(self, event: str) -> str:
         mode = "LIVE" if self.config.trading.live_trading else "SIMULATION"
         automation = "ON" if self._automation_enabled else "OFF"
         return (
-            f"🤖 KIMP bot {event}\n"
-            f"모드: {mode}\n"
-            f"심볼: {self.settings.symbol}\n"
-            f"자동매매: {automation}\n"
-            f"자본 한도: {self.config.risk.max_experiment_krw:,.0f} KRW\n"
-            f"시각: {self._now_text()}"
+            f"🤖 <b>KIMP BOT · {self._html(event)}</b>\n"
+            f"<code>{mode} · {self._html(self.settings.symbol)} · AUTO {automation}</code>\n\n"
+            "💰 <b>운영 한도</b>\n"
+            f"{self._html_line('최대 자본', f'{self.config.risk.max_experiment_krw:,.0f} KRW')}\n\n"
+            f"🕒 <code>{self._now_text()}</code>"
         )
 
     def _format_automation_notification(self, enabled: bool, reason: str) -> str:
-        title = "🟢 자동매매 ON" if enabled else "⚪️ 자동매매 OFF"
+        title = "🟢 <b>자동매매 · ON</b>" if enabled else "⚪️ <b>자동매매 · OFF</b>"
+        mode = "LIVE" if self.config.trading.live_trading else "SIMULATION"
         lines = [
             title,
-            f"사유: {reason}",
-            f"모드: {'LIVE' if self.config.trading.live_trading else 'SIMULATION'}",
-            f"심볼: {self.settings.symbol}",
-            (
-                f"기준: 진입 ≤ {self.settings.entry_kimp_below_pct:.3f}% / "
-                f"청산 ≥ {self.settings.exit_kimp_above_pct:.3f}%"
+            f"<code>{mode} · {self._html(self.settings.symbol)}</code>",
+            "",
+            "🎯 <b>전략 설정</b>",
+            self._html_line("변경 사유", reason),
+            self._html_pre(
+                f"진입  ≤ {self.settings.entry_kimp_below_pct:.3f}%",
+                f"청산  ≥ {self.settings.exit_kimp_above_pct:.3f}%",
             ),
         ]
         if self._market:
             lines.extend(
                 [
-                    f"현재 김프: {self._market.kimp_pct:.3f}%",
-                    f"진입/청산 김프: {self._market.entry_kimp_pct:.3f}% / "
-                    f"{self._market.exit_kimp_pct:.3f}%",
+                    "",
+                    "📊 <b>현재 김프</b>",
+                    self._html_pre(
+                        f"현재  {self._market.kimp_pct:+.3f}%",
+                        f"진입  {self._market.entry_kimp_pct:+.3f}%",
+                        f"청산  {self._market.exit_kimp_pct:+.3f}%",
+                    ),
                 ]
             )
-        lines.append(f"시각: {self._now_text()}")
+        lines.extend(["", f"🕒 <code>{self._now_text()}</code>"])
         return "\n".join(lines)
 
     def _format_hourly_status(self, snapshot: MarketSnapshot) -> str:
         lines = [
-            "⏱ 자동매매 1시간 상태",
-            f"심볼: {snapshot.symbol}",
-            f"현재 김프(last): {snapshot.kimp_pct:.3f}%",
-            f"진입 김프(국내 ask/해외 bid): {snapshot.entry_kimp_pct:.3f}%",
-            f"청산 김프(국내 bid/해외 ask): {snapshot.exit_kimp_pct:.3f}%",
-            f"Bithumb: {snapshot.bithumb.last:,.4f} KRW",
-            f"Binance: {snapshot.binance.last:,.6f} USDT",
-            f"USD/KRW: {snapshot.usd_krw.last:,.2f} ({snapshot.fx_source})",
+            "⏱ <b>AUTO TRADING · 1시간 리포트</b>",
+            f"<code>{self._html(snapshot.symbol)} · AUTO ON</code>",
+            "",
+            "📊 <b>김치 프리미엄</b>",
+            self._html_pre(
+                f"현재 김프  {snapshot.kimp_pct:+.3f}%  (last)",
+                f"진입 김프  {snapshot.entry_kimp_pct:+.3f}%  (ask / bid)",
+                f"청산 김프  {snapshot.exit_kimp_pct:+.3f}%  (bid / ask)",
+            ),
+            "",
+            "💹 <b>시장 가격</b>",
+            self._html_pre(
+                f"Bithumb   {snapshot.bithumb.last:,.4f} KRW",
+                f"Binance   {snapshot.binance.last:,.6f} USDT",
+                f"USD/KRW   {snapshot.usd_krw.last:,.2f}",
+            ),
+            self._html_line("환율 소스", snapshot.fx_source),
         ]
         if snapshot.usdt_krw:
             lines.append(
-                f"Bithumb USDT/KRW: {snapshot.usdt_krw.last:,.2f} "
-                f"(FX 괴리 {snapshot.usdt_fx_gap_pct:+.3f}%)"
+                self._html_line(
+                    "USDT/KRW",
+                    f"{snapshot.usdt_krw.last:,.2f} · FX 괴리 {snapshot.usdt_fx_gap_pct:+.3f}%",
+                )
             )
+        lines.extend(["", "📦 <b>포지션</b>"])
         if self._position.is_open:
             entry_kimp = self._position.entry_kimp_pct
             entry_kimp_text = f"{entry_kimp:.3f}%" if entry_kimp is not None else "N/A"
-            lines.append(
-                f"포지션: {self._position.size:g} {snapshot.symbol} / 진입 김프 {entry_kimp_text}"
+            lines.extend(
+                [
+                    self._html_line(
+                        "보유",
+                        f"{self._position.size:g} {snapshot.symbol} · 진입 {entry_kimp_text}",
+                    )
+                ]
             )
             pnl = self._pnl(snapshot)
             if pnl:
-                lines.extend(
-                    [
-                        f"평가 총손익: {pnl.gross_pnl_krw:+,.0f} KRW",
-                        f"예상 수수료: {pnl.estimated_fees_krw:,.0f} KRW",
-                        f"평가 순손익: {pnl.net_pnl_krw:+,.0f} KRW",
-                    ]
+                lines.append(
+                    self._html_pre(
+                        f"총손익    {pnl.gross_pnl_krw:+,.0f} KRW",
+                        f"수수료    {pnl.estimated_fees_krw:,.0f} KRW",
+                        f"순손익    {pnl.net_pnl_krw:+,.0f} KRW",
+                    )
                 )
         else:
-            lines.append("포지션: 없음")
+            lines.append("<code>포지션 없음</code>")
+        balance_lines = []
         if self._spot_account:
-            lines.append(f"Bithumb 가용 KRW: {self._spot_account.krw_free:,.0f}")
+            balance_lines.append(f"Bithumb   {self._spot_account.krw_free:,.0f} KRW")
         if self._futures_account:
-            lines.append(f"Binance 가용 USDT: {self._futures_account.usdt_free:,.2f}")
+            balance_lines.append(f"Binance   {self._futures_account.usdt_free:,.2f} USDT")
+        if balance_lines:
+            lines.extend(["", "💰 <b>가용 잔고</b>", self._html_pre(*balance_lines)])
         lines.extend(
             [
-                f"오늘 진입: {self._roll_daily_counter()}/{self.config.risk.max_daily_entries}",
-                f"시각: {self._timestamp_text(snapshot.timestamp)}",
+                "",
+                self._html_line(
+                    "오늘 진입",
+                    f"{self._roll_daily_counter()} / {self.config.risk.max_daily_entries}",
+                ),
+                f"🕒 <code>{self._timestamp_text(snapshot.timestamp)}</code>",
             ]
         )
         return "\n".join(lines)
@@ -762,22 +810,31 @@ class TradingService:
         position: PositionState,
     ) -> str:
         mode = "LIVE" if result.live else "SIMULATION"
-        estimated = " (시세 기반 추정)" if result.entry_estimated else ""
+        price_note = "시세 기반 추정" if result.entry_estimated else "거래소 체결가"
         spot_notional = result.matched_size * result.bithumb_fill_price
         futures_notional = result.matched_size * result.binance_fill_price
+        entry_kimp = position.entry_kimp_pct
+        entry_kimp_text = f"{entry_kimp:+.3f}%" if entry_kimp is not None else "N/A"
         return (
-            f"✅ KIMP hedge 체결 [{mode}]\n"
-            f"심볼/수량: {snapshot.symbol} / {result.matched_size:g}\n"
-            f"진입 김프: {position.entry_kimp_pct:.3f}%\n"
-            f"Bithumb 매수 체결가: {result.bithumb_fill_price:,.4f} KRW{estimated}\n"
-            f"Binance 숏 체결가: {result.binance_fill_price:,.6f} USDT{estimated}\n"
-            f"현물 체결금액: {spot_notional:,.0f} KRW\n"
-            f"선물 명목금액: {futures_notional:,.4f} USDT\n"
-            f"USD/KRW: {snapshot.usd_krw.last:,.2f}\n"
-            f"예상 투입자본: {result.plan.maximum_committed_capital_krw:,.0f} KRW\n"
-            f"레버리지: {result.plan.leverage}x\n"
-            f"주문 ID: {result.spot_order_id} / {result.futures_order_id}\n"
-            f"시각: {self._now_text()}"
+            "✅ <b>KIMP hedge 체결</b>\n"
+            f"<code>{mode} · {self._html(snapshot.symbol)} · {result.matched_size:g}</code>\n\n"
+            "📌 <b>체결 요약</b>\n"
+            f"{self._html_line('진입 김프', entry_kimp_text)}\n"
+            f"{self._html_line('가격 기준', price_note)}\n\n"
+            "🏦 <b>Bithumb · Spot BUY</b>\n"
+            f"{self._html_line('체결가', f'{result.bithumb_fill_price:,.4f} KRW')}\n"
+            f"{self._html_line('체결금액', f'{spot_notional:,.0f} KRW')}\n\n"
+            "🌐 <b>Binance · Futures SHORT</b>\n"
+            f"{self._html_line('체결가', f'{result.binance_fill_price:,.6f} USDT')}\n"
+            f"{self._html_line('명목금액', f'{futures_notional:,.4f} USDT')}\n"
+            f"{self._html_line('레버리지', f'{result.plan.leverage}x')}\n\n"
+            "💰 <b>자본</b>\n"
+            f"{self._html_line('USD/KRW', f'{snapshot.usd_krw.last:,.2f}')}\n"
+            f"{self._html_line('예상 투입자본', f'{result.plan.maximum_committed_capital_krw:,.0f} KRW')}\n\n"
+            "🧾 <b>주문 ID</b>\n"
+            f"{self._html_line('Spot', result.spot_order_id)}\n"
+            f"{self._html_line('Futures', result.futures_order_id)}\n\n"
+            f"🕒 <code>{self._now_text()}</code>"
         )
 
     def _format_close_notification(
@@ -827,21 +884,29 @@ class TradingService:
             if result.residual_size > 0
             else "전량 청산"
         )
+        pnl_block = self._html_pre(
+            f"현물         {pnl.spot_pnl_krw:+,.0f} KRW",
+            (f"선물         {pnl.futures_pnl_krw:+,.0f} KRW  ({pnl.futures_pnl_usdt:+,.4f} USDT)"),
+            f"총손익       {pnl.gross_pnl_krw:+,.0f} KRW",
+            f"예상 수수료  {pnl.estimated_fees_krw:,.0f} KRW",
+            f"예상 순손익  {pnl.net_pnl_krw:+,.0f} KRW",
+        )
         return (
-            f"🏁 KIMP hedge 청산 [{'LIVE' if result.live else 'SIMULATION'}]\n"
-            f"사유: {reason_label}\n"
-            f"상태: {residual}\n"
-            f"청산 수량: {result.closed_size:g} {snapshot.symbol}\n"
-            f"진입 → 청산 김프: {entry_kimp:.3f}% → {close_kimp:.3f}%\n"
-            f"Bithumb 매도 체결가: {bithumb_price:,.4f} KRW\n"
-            f"Binance 숏 청산가: {binance_price:,.6f} USDT\n"
-            f"현물 손익: {pnl.spot_pnl_krw:+,.0f} KRW\n"
-            f"선물 손익: {pnl.futures_pnl_krw:+,.0f} KRW "
-            f"({pnl.futures_pnl_usdt:+,.4f} USDT)\n"
-            f"총손익: {pnl.gross_pnl_krw:+,.0f} KRW\n"
-            f"예상 수수료: {pnl.estimated_fees_krw:,.0f} KRW\n"
-            f"예상 순손익: {pnl.net_pnl_krw:+,.0f} KRW\n"
-            f"시각: {self._now_text()}"
+            "🏁 <b>KIMP hedge 청산</b>\n"
+            f"<code>{'LIVE' if result.live else 'SIMULATION'} · "
+            f"{self._html(snapshot.symbol)} · {result.closed_size:g}</code>\n\n"
+            "🎯 <b>청산 결과</b>\n"
+            f"{self._html_line('사유', reason_label)}\n"
+            f"{self._html_line('상태', residual)}\n"
+            f"{self._html_line('청산 수량', f'{result.closed_size:g} {snapshot.symbol}')}\n\n"
+            "📊 <b>김치 프리미엄</b>\n"
+            f"{self._html_line('진입 → 청산 김프', f'{entry_kimp:+.3f}% → {close_kimp:+.3f}%')}\n\n"
+            "💱 <b>청산 체결가</b>\n"
+            f"{self._html_line('Bithumb 매도 체결가', f'{bithumb_price:,.4f} KRW')}\n"
+            f"{self._html_line('Binance 숏 청산가', f'{binance_price:,.6f} USDT')}\n\n"
+            "💰 <b>예상 손익</b>\n"
+            f"{pnl_block}\n\n"
+            f"🕒 <code>{self._now_text()}</code>"
         )
 
     def _record_error(self, source: str, error: Exception | str) -> None:
@@ -852,18 +917,29 @@ class TradingService:
             self._errors[source] = message
         if previous == message:
             return
-        market_line = "시장 데이터: 준비되지 않음"
+        lines = [
+            "🚨 <b>KIMP bot 오류</b>",
+            f"<code>AUTO {'ON' if self._automation_enabled else 'OFF'}</code>",
+            "",
+            "🔎 <b>오류 정보</b>",
+            self._html_line("영역", source),
+            self._html_line("유형", error_type),
+            f"<blockquote>{self._html(message)}</blockquote>",
+        ]
         if self._market:
-            market_line = f"현재 김프: {self._market.kimp_pct:.3f}% / 심볼 {self._market.symbol}"
-        self._notify(
-            "🚨 KIMP bot 오류\n"
-            f"영역: {source}\n"
-            f"유형: {error_type}\n"
-            f"상세: {message}\n"
-            f"자동매매: {'ON' if self._automation_enabled else 'OFF'}\n"
-            f"{market_line}\n"
-            f"시각: {self._now_text()}"
-        )
+            lines.extend(
+                [
+                    "📊 <b>발생 시점 시장</b>",
+                    self._html_line(
+                        "김프 / 심볼",
+                        f"{self._market.kimp_pct:+.3f}% · {self._market.symbol}",
+                    ),
+                ]
+            )
+        else:
+            lines.extend(["📊 <b>발생 시점 시장</b>", "<code>데이터 준비 전</code>"])
+        lines.extend(["", f"🕒 <code>{self._now_text()}</code>"])
+        self._notify("\n".join(lines))
 
     def _clear_error(self, source: str) -> None:
         with self._lock:

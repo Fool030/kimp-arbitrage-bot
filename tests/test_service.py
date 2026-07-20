@@ -168,8 +168,8 @@ class ServiceTests(unittest.TestCase):
             service.set_automation(True)
             service.set_automation(False)
 
-        self.assertEqual(sum("자동매매 ON" in message for message in notifier.messages), 1)
-        self.assertEqual(sum("자동매매 OFF" in message for message in notifier.messages), 1)
+        self.assertEqual(sum("자동매매 · ON" in message for message in notifier.messages), 1)
+        self.assertEqual(sum("자동매매 · OFF" in message for message in notifier.messages), 1)
 
     def test_hourly_status_is_sent_once_per_interval(self) -> None:
         notifier = RecordingNotifier()
@@ -189,9 +189,9 @@ class ServiceTests(unittest.TestCase):
             service.poll_once(evaluate=False)
             service.poll_once(evaluate=False)
 
-        hourly = [message for message in notifier.messages if "1시간 상태" in message]
+        hourly = [message for message in notifier.messages if "1시간 리포트" in message]
         self.assertEqual(len(hourly), 1)
-        self.assertIn("현재 김프", hourly[0])
+        self.assertIn("김치 프리미엄", hourly[0])
         self.assertIn("진입 김프", hourly[0])
         self.assertIn("청산 김프", hourly[0])
 
@@ -232,6 +232,23 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("binance_market", errors[0])
         self.assertIn("quote feed unavailable", errors[0])
+
+    def test_error_notification_escapes_dynamic_html(self) -> None:
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                default_config(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+                notifier=notifier,
+            )
+
+            service._record_error("market<feed>", RuntimeError("bad <payload> & retry"))
+
+        message = notifier.messages[-1]
+        self.assertIn("market&lt;feed&gt;", message)
+        self.assertIn("bad &lt;payload&gt; &amp; retry", message)
+        self.assertNotIn("bad <payload>", message)
 
     def test_notification_failure_does_not_change_successful_trade_result(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -297,8 +314,9 @@ class ServiceTests(unittest.TestCase):
             self.assertIsNotNone(store.load())
             message = next(message for message in notifier.messages if "KIMP hedge 체결" in message)
             self.assertIn("진입 김프", message)
-            self.assertIn("Bithumb 매수 체결가", message)
-            self.assertIn("Binance 숏 체결가", message)
+            self.assertIn("Bithumb · Spot BUY", message)
+            self.assertIn("Binance · Futures SHORT", message)
+            self.assertEqual(message.count("체결가"), 2)
             self.assertIn("예상 투입자본", message)
 
     def test_cap_can_be_updated_and_change_disarms_live_session(self) -> None:
