@@ -4,14 +4,15 @@ Bithumb 현물 매수와 Binance USD-M 선물 숏을 같은 수량으로 묶는 
 
 ## Safety contract
 
-신규 거래에 투입되는 **Bithumb 현물 현금 + Binance 예상 초기 증거금의 합계**는 `risk.max_experiment_krw`에 설정한 자본 한도를 넘을 수 없습니다. 기본 10,000 KRW 한도와 9,000 KRW 주문·2배 설정에서는 시장 상황에 따라 대략 현물 6,000 KRW와 선물 증거금 3,000 KRW로 나뉩니다.
+신규 거래에 투입되는 **Bithumb 현물 현금 + Binance 예상 초기 증거금의 합계**는 `risk.max_experiment_krw`에 설정한 자본 한도를 넘을 수 없습니다. 현재 `config/settings.yaml`의 10,000 KRW 한도·주문 예산과 2배 레버리지에서는 시장 상황에 따라 대략 현물 6,667 KRW와 선물 증거금 3,333 KRW로 나뉩니다.
 
 - 설정 파일과 GUI 모두 사용자가 지정한 최대 자본보다 큰 주문 예산을 거부합니다.
-- 현재 현물 호가, 선물 호가, USDT/KRW 환율과 레버리지로 두 다리의 자본 사용량을 합산해 수량을 계산합니다.
-- 실제 주문 직전 거래소 호가 단위로 다시 수량을 내림 처리합니다.
+- 현재 현물 호가, 선물 호가, USD/KRW 환율과 레버리지로 두 다리의 자본 사용량을 합산해 원시 XRP 수량을 계산합니다.
+- Bithumb 현물 수량 단위와 Binance 선물 계약을 XRP로 환산한 수량 단위 중 더 큰 값을 사용해 원시 수량을 내림 처리합니다. 예를 들어 원시 수량이 `4.9875 XRP`이고 Binance 주문 단위가 `0.1 XRP`라면 양쪽 주문 목표는 `4.9 XRP`입니다.
 - Bithumb는 현물 다리의 금액 상한을 보장하는 지정가 매수를 사용합니다.
-- 실제 현물 체결 수량만큼만 Binance 숏을 냅니다.
+- Bithumb가 목표 수량을 완전히 체결하면 Binance에도 동일한 XRP 수량으로 숏을 냅니다. 부분 체결이면 실제 현물 체결 수량만 헤지합니다.
 - Binance 숏 실패 시 이번에 산 현물만 즉시 되팔도록 보상합니다.
+- Binance 시장가 응답에 평균 체결가가 없으면 주문 상세를 다시 조회하고, 체결금액과 수량으로 평균가를 역산합니다. 가격을 끝내 확인할 수 없으면 당시 시세를 추정 진입가로 기록해 체결된 거래가 managed 상태에서 누락되지 않게 합니다.
 - Binance 레버리지는 1배 또는 2배만 허용합니다.
 - 기존 계좌 포지션은 자동으로 찾아도 `External / Observe only`로 분류하며, 앱이 청산하거나 증액하지 않습니다.
 - 출금 API는 사용하지 않습니다.
@@ -24,6 +25,8 @@ Bithumb 현물 매수와 Binance USD-M 선물 숏을 같은 수량으로 묶는 
 
 하나라도 만족하지 않으면 모든 주문은 시뮬레이션입니다. 자동 거래는 기본적으로 꺼져 있습니다.
 
+주문 금액은 거래소에 그대로 전송하는 원화 주문액이 아니라 **현물 현금과 선물 증거금을 합친 자본 예산**입니다. 실제 API 주문은 위 예산에서 계산하고 거래소 수량 단위로 내림한 XRP 수량을 기준으로 전송됩니다. 수량 내림으로 사용하지 않은 예산은 추가 주문에 사용하지 않습니다.
+
 ## What the dashboard shows
 
 - Bithumb XRP/KRW와 Binance XRP/USDT 실시간 bid, ask, last
@@ -34,6 +37,7 @@ Bithumb 현물 매수와 Binance USD-M 선물 숏을 같은 수량으로 묶는 
 - Binance XRP 숏, 레버리지, 청산가, 미실현 손익
 - 현물 손익, 선물 손익, 프리미엄 손익, 환율 손익, 추정 수수료와 순손익
 - 현재 계좌의 동일 자산 숏(USDT 또는 USDC)과 현물 다리의 정합성
+- 체결 응답에서 정확한 진입가를 얻지 못해 당시 시세를 사용한 경우의 `estimated` 표시
 
 손익 분해는 다음 항등식으로 맞춰집니다.
 
@@ -59,7 +63,6 @@ Python 3.11 이상이 필요합니다.
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e '.[dev]'
-cp config/settings.example.yaml config/settings.yaml
 cp .env.example .env
 ```
 
@@ -84,7 +87,7 @@ kimp-bot --once
 
 ## Configuration
 
-기본값은 `config/settings.example.yaml`에 있습니다. `risk.max_experiment_krw`는 설정 파일 또는 GUI의 `Maximum capital`에서 변경할 수 있습니다. GUI에서 바꾼 값은 현재 프로세스에만 적용되고, 최대 자본을 바꾸면 라이브 세션과 자동 거래가 해제됩니다. 비밀키는 서버 밖으로 전달되지 않습니다. 포지션이 감지된 동안에는 자산 심볼을 변경할 수 없습니다.
+기본값은 `config/settings.yaml`에 있습니다. `trading.order_amount_krw`는 XRP 수량을 계산할 때 사용할 자본 예산이고, `risk.max_experiment_krw`는 현물 현금과 선물 증거금 합계의 절대 상한입니다. 두 값은 설정 파일 또는 GUI에서 변경할 수 있습니다. GUI에서 바꾼 값은 현재 프로세스에만 적용되고, 최대 자본을 바꾸면 라이브 세션과 자동 거래가 해제됩니다. 비밀키는 서버 밖으로 전달되지 않습니다. 포지션이 감지된 동안에는 자산 심볼을 변경할 수 없습니다.
 
 `USD/KRW`는 김프 및 환율 손익 계산에 사용되는 실제 외환 시세이고, `USDT/KRW`는 국내 스테이블코인 시장의 괴리 관찰용입니다. Binance에서 기존 `XRP/USDC` 숏이 발견되면 앱은 이를 별도로 표시하지만, Bithumb 현물 인증까지 성공해야 완전한 헤지로 검증하고 손익을 계산합니다.
 
