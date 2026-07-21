@@ -169,7 +169,7 @@
     .trade-log-summary .summary-card { min-height: 128px; }
     .trade-log-summary .summary-value { margin-top: 17px; font-size: 29px; }
     .trade-log-table-wrap { overflow-x: auto; margin: 0 -25px -25px; }
-    .trade-log-table { width: 100%; min-width: 1180px; border-collapse: collapse; font-size: 12px; }
+    .trade-log-table { width: 100%; min-width: 1180px; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
     .trade-log-table th, .trade-log-table td { padding: 15px 13px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
     .trade-log-table th:first-child, .trade-log-table td:first-child { padding-left: 25px; }
     .trade-log-table th:last-child, .trade-log-table td:last-child { padding-right: 25px; text-align: right; }
@@ -177,6 +177,15 @@
     .trade-log-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
     .trade-log-table td strong { display: block; font-weight: normal; }
     .trade-log-table td span { display: block; margin-top: 5px; color: var(--muted); font-size: 10px; }
+    .trade-log-table th:nth-child(1) { width: 8%; }
+    .trade-log-table th:nth-child(2) { width: 13%; }
+    .trade-log-table th:nth-child(3) { width: 16%; }
+    .trade-log-table th:nth-child(4), .trade-log-table th:nth-child(5) { width: 9%; }
+    .trade-log-table th:nth-child(6), .trade-log-table th:nth-child(7) { width: 10%; }
+    .trade-log-table th:nth-child(8) { width: 7%; }
+    .trade-log-table th:nth-child(9) { width: 8%; }
+    .trade-log-table th:nth-child(10) { width: 10%; }
+    .trade-log-table td:nth-child(3) span, .trade-log-table td:nth-child(4) span { white-space: normal; line-height: 1.4; }
     .trade-log-table .empty-log { padding: 45px 25px; color: var(--muted); text-align: center; }
     .trade-mode { display: inline-flex !important; width: max-content; margin-top: 6px !important; padding: 4px 7px; border-radius: 999px; background: var(--green-soft); color: var(--green) !important; letter-spacing: .08em; text-transform: uppercase; }
     .trade-mode.simulation { background: var(--accent-soft); color: #7a3927 !important; }
@@ -617,7 +626,7 @@
             <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Completed trades</div><div class="panel-subtitle">Newest first · actual profit compares total account equity before entry and after close</div></div><div class="panel-meta">Up to 100</div></div>
             <div class="trade-log-table-wrap">
               <table class="trade-log-table">
-                <thead><tr><th>Closed</th><th>Trade</th><th>Size</th><th>Bithumb · KRW</th><th>Binance · USDT</th><th>KIMP</th><th>USD/KRW</th><th>Model gross</th><th>Actual profit</th><th>ROE</th></tr></thead>
+                <thead><tr><th>Closed</th><th>Trade</th><th>Actual profit</th><th>ROE</th><th>Size</th><th>Bithumb · KRW</th><th>Binance · USDT</th><th>KIMP</th><th>USD/KRW</th><th>Model gross</th></tr></thead>
                 <tbody id="tradeLogRows"><tr><td class="empty-log" colspan="10">Open and close a managed hedge to create the first trading log.</td></tr></tbody>
               </table>
             </div>
@@ -1020,7 +1029,8 @@
       const reasonLabels = {manual: 'Manual close', close: 'Target reached', stop_loss: 'Stop loss'};
       const makeCell = (primary, secondary = null) => {
         const cell = document.createElement('td'); const main = document.createElement('strong'); main.textContent = primary; cell.append(main);
-        if (secondary != null) { const detail = document.createElement('span'); detail.textContent = secondary; cell.append(detail); }
+        const details = Array.isArray(secondary) ? secondary : secondary == null ? [] : [secondary];
+        details.forEach(value => { const detail = document.createElement('span'); detail.textContent = value; cell.append(detail); });
         return cell;
       };
       items.forEach(item => {
@@ -1035,13 +1045,13 @@
         const fxCell = makeCell(fmt(item.entry_usd_krw, 2), `→ ${fmt(item.exit_usd_krw, 2)}`);
         const grossCell = makeCell(krw(item.gross_pnl_krw), `Spot ${krw(item.spot_pnl_krw)} · Short ${krw(item.futures_pnl_krw)}`);
         const hasActual = item.pnl_source === 'account_balance' && item.actual_pnl_krw != null && item.roe_pct != null;
-        const netCell = makeCell(hasActual ? krw(item.actual_pnl_krw) : 'Unavailable', hasActual ? `Bithumb ${krw(item.balance_before_bithumb_krw)} → ${krw(item.balance_after_bithumb_krw)} · Binance ${fmt(item.balance_before_binance_usdt, 3)} → ${fmt(item.balance_after_binance_usdt, 3)} USDT` : `Model estimate ${krw(item.net_pnl_krw)}`);
+        const netCell = makeCell(hasActual ? krw(item.actual_pnl_krw) : 'Unavailable', hasActual ? [`Bithumb ${krw(item.balance_before_bithumb_krw)} → ${krw(item.balance_after_bithumb_krw)}`, `Binance ${fmt(item.balance_before_binance_usdt, 3)} → ${fmt(item.balance_after_binance_usdt, 3)} USDT`] : `Model estimate ${krw(item.net_pnl_krw)}`);
         const returnCell = makeCell(hasActual ? pct(item.roe_pct) : '—', hasActual ? `Total equity ${krw(item.balance_before_total_krw)}` : 'Actual snapshots unavailable');
         [[grossCell, item.gross_pnl_krw], [netCell, hasActual ? item.actual_pnl_krw : 0], [returnCell, hasActual ? item.roe_pct : 0]].forEach(([cell, value]) => {
           if (Number(value) > 0) cell.classList.add('positive');
           if (Number(value) < 0) cell.classList.add('negative');
         });
-        row.append(dateCell, tradeCell, sizeCell, bithumbCell, binanceCell, kimpCell, fxCell, grossCell, netCell, returnCell); root.append(row);
+        row.append(dateCell, tradeCell, netCell, returnCell, sizeCell, bithumbCell, binanceCell, kimpCell, fxCell, grossCell); root.append(row);
       });
     }
 
