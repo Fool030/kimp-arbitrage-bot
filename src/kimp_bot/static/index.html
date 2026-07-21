@@ -1063,6 +1063,23 @@
       return node;
     }
 
+    function chartExtent(values) {
+      const dataMinimum = Math.min(...values); const dataMaximum = Math.max(...values);
+      const spread = dataMaximum - dataMinimum || Math.max(Math.abs(dataMaximum), 1);
+      const roughStep = spread / 4; const magnitude = 10 ** Math.floor(Math.log10(roughStep));
+      const normalized = roughStep / magnitude;
+      const multiplier = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 2.5 ? 2.5 : normalized <= 5 ? 5 : 10;
+      const step = multiplier * magnitude;
+      let minimum = Math.floor(dataMinimum / step) * step; let maximum = Math.ceil(dataMaximum / step) * step;
+      if (minimum === maximum) { minimum -= step; maximum += step; }
+      const intervals = Math.max(Math.round((maximum - minimum) / step), 1);
+      const ticks = Array.from({length: intervals + 1}, (_, index) => {
+        const value = maximum - index * step;
+        return Math.abs(value) < step / 1_000_000 ? 0 : value;
+      });
+      return {minimum, maximum, step, ticks};
+    }
+
     function renderLineChart(id, points, primaryKey, benchmarkKey, valueFormatter, axisFormatter, label) {
       const root = $(id); root.replaceChildren();
       if (points.length < 2) {
@@ -1072,41 +1089,42 @@
       }
       const width = Math.max(Math.round(root.getBoundingClientRect().width), 360); const height = 285;
       root.setAttribute('viewBox', `0 0 ${width} ${height}`);
-      const margin = {top: 12, right: 18, bottom: 38, left: 68};
+      const margin = {top: 12, right: 18, bottom: 48, left: 68};
       const plotWidth = width - margin.left - margin.right; const plotHeight = height - margin.top - margin.bottom;
-      const timestamps = points.map((point, index) => Number.isFinite(Date.parse(point.timestamp)) ? Date.parse(point.timestamp) : index);
-      const firstTime = Math.min(...timestamps); const lastTime = Math.max(...timestamps);
-      const x = (time, index) => margin.left + (lastTime === firstTime ? index / Math.max(points.length - 1, 1) : (time - firstTime) / (lastTime - firstTime)) * plotWidth;
+      const x = index => margin.left + index / Math.max(points.length - 1, 1) * plotWidth;
       const values = [0];
       points.forEach(point => {
         [point[primaryKey], point[benchmarkKey]].forEach(value => { if (value != null && Number.isFinite(Number(value))) values.push(Number(value)); });
       });
-      let minimum = Math.min(...values); let maximum = Math.max(...values);
-      const spread = maximum - minimum || Math.max(Math.abs(maximum), 1);
-      minimum -= spread * .12; maximum += spread * .12;
+      const {minimum, maximum, step, ticks} = chartExtent(values);
       const y = value => margin.top + (maximum - value) / (maximum - minimum) * plotHeight;
 
-      for (let index = 0; index < 5; index += 1) {
-        const value = maximum - (maximum - minimum) * index / 4; const position = y(value);
-        root.append(svgNode('line', {x1: margin.left, x2: width - margin.right, y1: position, y2: position, stroke: 'rgba(23,32,29,.13)', 'stroke-width': 1}));
-        root.append(svgNode('text', {x: margin.left - 9, y: position + 4, 'text-anchor': 'end', fill: '#6f7771', 'font-size': 10}, axisFormatter(value)));
-      }
+      ticks.forEach(value => {
+        const position = y(value); const isZero = value === 0;
+        root.append(svgNode('line', {x1: margin.left, x2: width - margin.right, y1: position, y2: position, stroke: isZero ? '#6f7771' : 'rgba(23,32,29,.13)', 'stroke-width': isZero ? 1.2 : 1}));
+        root.append(svgNode('text', {x: margin.left - 9, y: position + 4, 'text-anchor': 'end', fill: '#6f7771', 'font-size': 10}, axisFormatter(value, step)));
+      });
       const tickIndexes = Array.from(new Set([0, Math.floor((points.length - 1) / 2), points.length - 1]));
+      const tickDates = tickIndexes.slice(1).map(index => new Date(points[index].timestamp).toLocaleDateString());
+      const showTime = new Set(tickDates).size < tickDates.length;
       tickIndexes.forEach(index => {
-        const position = x(timestamps[index], index); const date = new Date(points[index].timestamp);
+        const position = x(index); const date = new Date(points[index].timestamp);
         root.append(svgNode('line', {x1: position, x2: position, y1: height - margin.bottom, y2: height - margin.bottom + 5, stroke: '#6f7771', 'stroke-width': 1}));
-        root.append(svgNode('text', {x: position, y: height - 13, 'text-anchor': index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle', fill: '#6f7771', 'font-size': 10}, date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})));
+        const text = svgNode('text', {x: position, y: height - 22, 'text-anchor': index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle', fill: '#6f7771', 'font-size': 10});
+        text.append(svgNode('tspan', {x: position}, index === 0 ? 'Start' : date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})));
+        if (index > 0 && showTime) text.append(svgNode('tspan', {x: position, dy: 12}, date.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})));
+        root.append(text);
       });
 
       function drawSeries(key, name, color, dashed, openPoints) {
         const chartPoints = points.map((point, index) => ({point, index, value: point[key]})).filter(item => item.value != null && Number.isFinite(Number(item.value)));
         if (chartPoints.length < 2) return;
-        const path = chartPoints.map((item, pathIndex) => `${pathIndex ? 'L' : 'M'} ${x(timestamps[item.index], item.index).toFixed(2)} ${y(Number(item.value)).toFixed(2)}`).join(' ');
+        const path = chartPoints.map((item, pathIndex) => `${pathIndex ? 'L' : 'M'} ${x(item.index).toFixed(2)} ${y(Number(item.value)).toFixed(2)}`).join(' ');
         const attributes = {d: path, fill: 'none', stroke: color, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'};
         if (dashed) attributes['stroke-dasharray'] = '6 5';
         root.append(svgNode('path', attributes));
         chartPoints.forEach(item => {
-          const circle = svgNode('circle', {cx: x(timestamps[item.index], item.index), cy: y(Number(item.value)), r: 3.2, fill: openPoints ? '#f2f0e9' : color, stroke: color, 'stroke-width': 1.5});
+          const circle = svgNode('circle', {cx: x(item.index), cy: y(Number(item.value)), r: 3.2, fill: openPoints ? '#f2f0e9' : color, stroke: color, 'stroke-width': 1.5});
           circle.append(svgNode('title', {}, `${name} · ${new Date(item.point.timestamp).toLocaleString()} · ${valueFormatter(item.value)}`));
           root.append(circle);
         });
@@ -1127,7 +1145,10 @@
       set('outperformance', summary.outperformance_pct == null ? '—' : pct(summary.outperformance_pct)); tone('outperformance', summary.outperformance_pct);
       set('performanceCoverage', summary.actual_trade_count ? `${summary.actual_trade_count} included · ${summary.excluded_trade_count} excluded` : 'No data');
 
-      renderLineChart('performanceRoeChart', points, 'cumulative_roe_pct', 'benchmark_cumulative_roe_pct', value => pct(value), value => `${fmt(value, 1)}%`, 'Cumulative ROE');
+      renderLineChart('performanceRoeChart', points, 'cumulative_roe_pct', 'benchmark_cumulative_roe_pct', value => pct(value), (value, step) => {
+        const digits = Math.abs(step) >= 1 ? 1 : Math.min(Math.max(Math.ceil(-Math.log10(Math.abs(step))), 1), 6);
+        return `${fmt(value, digits)}%`;
+      }, 'Cumulative ROE');
       renderLineChart('performanceProfitChart', points, 'cumulative_profit_krw', 'benchmark_cumulative_profit_krw', value => krw(value), value => {
         const absolute = Math.abs(Number(value));
         if (absolute >= 1_000_000) return `${Number(value) < 0 ? '−' : ''}₩${fmt(absolute / 1_000_000, 1)}M`;
