@@ -180,6 +180,24 @@
     .trade-log-table .empty-log { padding: 45px 25px; color: var(--muted); text-align: center; }
     .trade-mode { display: inline-flex !important; width: max-content; margin-top: 6px !important; padding: 4px 7px; border-radius: 999px; background: var(--green-soft); color: var(--green) !important; letter-spacing: .08em; text-transform: uppercase; }
     .trade-mode.simulation { background: var(--accent-soft); color: #7a3927 !important; }
+    .performance-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 13px; }
+    .performance-summary .summary-card { min-height: 128px; }
+    .performance-summary .summary-value { margin-top: 17px; font-size: 29px; }
+    .performance-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+    .performance-chart { width: 100%; height: 285px; display: block; overflow: visible; }
+    .chart-legend { display: flex; flex-wrap: wrap; gap: 15px; color: var(--muted); font-size: 10px; }
+    .chart-legend span { display: inline-flex; align-items: center; gap: 7px; }
+    .chart-legend i { width: 22px; height: 2px; background: var(--accent); }
+    .chart-legend i.benchmark { height: 0; border-top: 2px dashed var(--ink); background: transparent; }
+    .performance-note { margin: 13px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+    .performance-note a { color: inherit; }
+    .performance-table-wrap { overflow-x: auto; margin: 0 -25px -25px; }
+    .performance-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12px; }
+    .performance-table th, .performance-table td { padding: 15px 13px; border-top: 1px solid var(--line); text-align: left; font-variant-numeric: tabular-nums; }
+    .performance-table th:first-child, .performance-table td:first-child { padding-left: 25px; }
+    .performance-table th:last-child, .performance-table td:last-child { padding-right: 25px; text-align: right; }
+    .performance-table th { color: var(--muted); font-size: 9px; font-weight: normal; letter-spacing: .12em; text-transform: uppercase; }
+    .performance-table .empty-log { padding: 45px 25px; color: var(--muted); text-align: center; }
     .toast { position: fixed; right: 24px; bottom: 24px; background: var(--ink); color: white; padding: 13px 17px; border-radius: 3px; font-size: 12px; box-shadow: var(--shadow); opacity: 0; transform: translateY(8px); pointer-events: none; transition: .2s; max-width: 360px; }
     .toast.show { opacity: 1; transform: translateY(0); }
     .fx-attribution { margin-top: 18px; color: var(--muted); font-size: 10px; }
@@ -339,6 +357,8 @@
       aside { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
       .metrics { grid-template-columns: repeat(2, 1fr); }
       .trade-log-summary { grid-template-columns: repeat(2, 1fr); }
+      .performance-summary { grid-template-columns: repeat(2, 1fr); }
+      .performance-chart-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 720px) {
       .shell { padding: 20px 15px 35px; }
@@ -369,6 +389,8 @@
       .fx-track { height: 92px; }
       #stableFxLabel { top: 68px; }
       .trade-log-summary { grid-template-columns: 1fr; }
+      .performance-summary { grid-template-columns: 1fr; }
+      .performance-chart { height: 230px; }
     }
   </style>
 </head>
@@ -389,6 +411,7 @@
       <button id="overviewTab" class="view-tab active" type="button" role="tab" aria-selected="true" aria-controls="overviewView" data-view="overview">Overview</button>
       <button id="marketsTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="marketsView" data-view="markets" tabindex="-1">Market detail</button>
       <button id="portfolioTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="portfolioView" data-view="portfolio" tabindex="-1">Portfolio &amp; risk</button>
+      <button id="performanceTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="performanceView" data-view="performance" tabindex="-1">Performance</button>
       <button id="tradesTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="tradesView" data-view="trades" tabindex="-1">Trading log</button>
       <button id="activityTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="activityView" data-view="activity" tabindex="-1">Activity</button>
     </nav>
@@ -552,19 +575,49 @@
           </section>
         </section>
 
+        <section id="performanceView" class="view-panel" role="tabpanel" aria-labelledby="performanceTab" data-view-panel="performance" hidden>
+          <div class="view-heading"><h1>Overall performance</h1><p>Track actual balance-backed profit and time-weighted ROE without letting later deposits or withdrawals rewrite earlier results.</p></div>
+          <section class="performance-summary" aria-label="Overall performance summary">
+            <article class="summary-card"><div class="summary-title">Actual profit</div><div id="performanceProfit" class="summary-value">₩0</div><div id="performanceProfitCaption" class="summary-caption">No balance-backed trades yet</div></article>
+            <article class="summary-card"><div class="summary-title">Overall ROE</div><div id="performanceRoe" class="summary-value">—</div><div class="summary-caption">Time-weighted across total account equity</div></article>
+            <article class="summary-card"><div class="summary-title">S&amp;P 500 equivalent</div><div id="benchmarkProfit" class="summary-value">—</div><div id="benchmarkReturnCaption" class="summary-caption">Same balance and holding intervals</div></article>
+            <article class="summary-card"><div class="summary-title">Return difference</div><div id="outperformance" class="summary-value">—</div><div class="summary-caption">Strategy ROE minus S&amp;P 500</div></article>
+          </section>
+          <section class="performance-chart-grid">
+            <article class="panel">
+              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Cumulative ROE</div><div class="panel-subtitle">Time-weighted return by completed, balance-backed trade</div></div><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
+              <svg id="performanceRoeChart" class="performance-chart" viewBox="0 0 640 285" role="img" aria-label="No performance return data yet"></svg>
+            </article>
+            <article class="panel">
+              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Cumulative profit</div><div class="panel-subtitle">Actual KRW balance change versus the same starting balance in the index</div></div><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
+              <svg id="performanceProfitChart" class="performance-chart" viewBox="0 0 640 285" role="img" aria-label="No performance profit data yet"></svg>
+            </article>
+          </section>
+          <p id="performanceMethod" class="performance-note">Actual performance starts with the first trade that has complete before-and-after account snapshots.</p>
+          <article class="panel detail-panel">
+            <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Balance-backed intervals</div><div class="panel-subtitle">Exact profit and denominator behind each point</div></div><div id="performanceCoverage" class="panel-meta">No data</div></div>
+            <div class="performance-table-wrap">
+              <table class="performance-table">
+                <thead><tr><th>Closed</th><th>Symbol</th><th>Starting equity</th><th>Actual profit</th><th>ROE</th><th>S&amp;P 500 return</th></tr></thead>
+                <tbody id="performanceRows"><tr><td class="empty-log" colspan="6">Complete a live trade with both account snapshots to begin performance tracking.</td></tr></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
         <section id="tradesView" class="view-panel" role="tabpanel" aria-labelledby="tradesTab" data-view-panel="trades" hidden>
           <div class="view-heading"><h1>Trading log</h1><p>Completed hedge trades with executable entry and exit prices, premium, FX, and fee-adjusted returns.</p></div>
           <section class="trade-log-summary" aria-label="Trading log summary">
             <article class="summary-card"><div class="summary-title">Realized trades</div><div id="logTradeCount" class="summary-value">0</div><div id="logTradeCountCaption" class="summary-caption">No completed trades</div></article>
-            <article class="summary-card"><div class="summary-title">Net profit</div><div id="logNetPnl" class="summary-value">₩0</div><div class="summary-caption">After estimated fees</div></article>
+            <article class="summary-card"><div class="summary-title">Actual profit</div><div id="logNetPnl" class="summary-value">₩0</div><div id="logNetCaption" class="summary-caption">Actual balance snapshots only</div></article>
             <article class="summary-card"><div class="summary-title">Win rate</div><div id="logWinRate" class="summary-value">—</div><div id="logWinRateCaption" class="summary-caption">No realized outcomes</div></article>
-            <article class="summary-card"><div class="summary-title">Portfolio return</div><div id="logReturn" class="summary-value">—</div><div id="logCapitalCaption" class="summary-caption">Capital-weighted</div></article>
+            <article class="summary-card"><div class="summary-title">Portfolio ROE</div><div id="logReturn" class="summary-value">—</div><div id="logCapitalCaption" class="summary-caption">Time-weighted from total equity</div></article>
           </section>
           <article class="panel">
-            <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Completed trades</div><div class="panel-subtitle">Newest first · returns use spot cash plus futures initial margin</div></div><div class="panel-meta">Up to 100</div></div>
+            <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Completed trades</div><div class="panel-subtitle">Newest first · actual profit compares total account equity before entry and after close</div></div><div class="panel-meta">Up to 100</div></div>
             <div class="trade-log-table-wrap">
               <table class="trade-log-table">
-                <thead><tr><th>Closed</th><th>Trade</th><th>Size</th><th>Bithumb · KRW</th><th>Binance · USDT</th><th>KIMP</th><th>USD/KRW</th><th>Gross</th><th>Net after fees</th><th>Return</th></tr></thead>
+                <thead><tr><th>Closed</th><th>Trade</th><th>Size</th><th>Bithumb · KRW</th><th>Binance · USDT</th><th>KIMP</th><th>USD/KRW</th><th>Model gross</th><th>Actual profit</th><th>ROE</th></tr></thead>
                 <tbody id="tradeLogRows"><tr><td class="empty-log" colspan="10">Open and close a managed hedge to create the first trading log.</td></tr></tbody>
               </table>
             </div>
@@ -624,6 +677,8 @@
     let selectedPnlKey = null;
     let tradeLogsLoaded = false;
     let tradeLogsInFlight = false;
+    let performanceLoaded = false;
+    let performanceInFlight = false;
     const $ = id => document.getElementById(id);
     const fmt = (value, digits = 2) => value == null || Number.isNaN(Number(value)) ? '—' : Number(value).toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
     const krw = value => value == null ? '—' : `${Number(value) < 0 ? '−' : ''}₩${Math.abs(Number(value)).toLocaleString('en-US', {maximumFractionDigits: 0})}`;
@@ -662,6 +717,7 @@
       });
       viewPanels.forEach(panel => { panel.hidden = panel.dataset.viewPanel !== name; });
       if (name === 'trades') loadTradeLogs();
+      if (name === 'performance') loadPerformance();
     }
     viewTabs.forEach((tab, index) => {
       tab.addEventListener('click', () => showView(tab.dataset.view));
@@ -941,18 +997,19 @@
     }
 
     function renderTradeLogs(items) {
-      const totalNet = items.reduce((sum, item) => sum + Number(item.net_pnl_krw || 0), 0);
-      const totalCapital = items.reduce((sum, item) => sum + Number(item.capital_krw || 0), 0);
-      const wins = items.filter(item => Number(item.net_pnl_krw) > 0).length;
-      const winRate = items.length ? wins / items.length * 100 : null;
-      const totalReturn = totalCapital > 0 ? totalNet / totalCapital * 100 : null;
+      const actualItems = items.filter(item => item.pnl_source === 'account_balance' && item.actual_pnl_krw != null && item.roe_pct != null);
+      const totalNet = actualItems.reduce((sum, item) => sum + Number(item.actual_pnl_krw), 0);
+      const wins = actualItems.filter(item => Number(item.actual_pnl_krw) > 0).length;
+      const winRate = actualItems.length ? wins / actualItems.length * 100 : null;
+      const totalReturn = actualItems.length ? (actualItems.reduce((factor, item) => factor * (1 + Number(item.roe_pct) / 100), 1) - 1) * 100 : null;
       set('logTradeCount', String(items.length));
       set('logTradeCountCaption', items.length ? `${items.filter(item => item.residual_size > 0).length} partial · ${items.length - items.filter(item => item.residual_size > 0).length} fully closed` : 'No completed trades');
       set('logNetPnl', krw(totalNet)); tone('logNetPnl', totalNet);
+      set('logNetCaption', actualItems.length ? `${actualItems.length} balance-backed · ${items.length - actualItems.length} excluded` : 'No actual balance snapshots yet');
       set('logWinRate', winRate == null ? '—' : `${fmt(winRate, 1)}%`);
-      set('logWinRateCaption', items.length ? `${wins} winning · ${items.length - wins} non-winning` : 'No realized outcomes');
+      set('logWinRateCaption', actualItems.length ? `${wins} winning · ${actualItems.length - wins} non-winning` : 'No realized outcomes');
       set('logReturn', totalReturn == null ? '—' : pct(totalReturn)); tone('logReturn', totalReturn);
-      set('logCapitalCaption', totalCapital ? `${krw(totalCapital)} deployed` : 'Capital-weighted');
+      set('logCapitalCaption', actualItems.length ? 'Compounded from each logged total equity' : 'Time-weighted from total equity');
 
       const root = $('tradeLogRows'); root.replaceChildren();
       if (!items.length) {
@@ -977,14 +1034,131 @@
         const kimpCell = makeCell(pct(item.entry_kimp_pct), `→ ${pct(item.exit_kimp_pct)}`);
         const fxCell = makeCell(fmt(item.entry_usd_krw, 2), `→ ${fmt(item.exit_usd_krw, 2)}`);
         const grossCell = makeCell(krw(item.gross_pnl_krw), `Spot ${krw(item.spot_pnl_krw)} · Short ${krw(item.futures_pnl_krw)}`);
-        const netCell = makeCell(krw(item.net_pnl_krw), `Fees ${krw(item.estimated_fees_krw)}`);
-        const returnCell = makeCell(pct(item.return_pct), `Capital ${krw(item.capital_krw)}`);
-        [[grossCell, item.gross_pnl_krw], [netCell, item.net_pnl_krw], [returnCell, item.return_pct]].forEach(([cell, value]) => {
+        const hasActual = item.pnl_source === 'account_balance' && item.actual_pnl_krw != null && item.roe_pct != null;
+        const netCell = makeCell(hasActual ? krw(item.actual_pnl_krw) : 'Unavailable', hasActual ? `Bithumb ${krw(item.balance_before_bithumb_krw)} → ${krw(item.balance_after_bithumb_krw)} · Binance ${fmt(item.balance_before_binance_usdt, 3)} → ${fmt(item.balance_after_binance_usdt, 3)} USDT` : `Model estimate ${krw(item.net_pnl_krw)}`);
+        const returnCell = makeCell(hasActual ? pct(item.roe_pct) : '—', hasActual ? `Total equity ${krw(item.balance_before_total_krw)}` : 'Actual snapshots unavailable');
+        [[grossCell, item.gross_pnl_krw], [netCell, hasActual ? item.actual_pnl_krw : 0], [returnCell, hasActual ? item.roe_pct : 0]].forEach(([cell, value]) => {
           if (Number(value) > 0) cell.classList.add('positive');
           if (Number(value) < 0) cell.classList.add('negative');
         });
         row.append(dateCell, tradeCell, sizeCell, bithumbCell, binanceCell, kimpCell, fxCell, grossCell, netCell, returnCell); root.append(row);
       });
+    }
+
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    function svgNode(name, attributes = {}, textContent = null) {
+      const node = document.createElementNS(SVG_NS, name);
+      Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, String(value)));
+      if (textContent != null) node.textContent = textContent;
+      return node;
+    }
+
+    function renderLineChart(id, points, primaryKey, benchmarkKey, valueFormatter, axisFormatter, label) {
+      const root = $(id); root.replaceChildren();
+      if (points.length < 2) {
+        root.append(svgNode('text', {x: 320, y: 142, 'text-anchor': 'middle', fill: '#6f7771', 'font-size': 12}, 'A chart will appear after the first balance-backed trade.'));
+        root.setAttribute('aria-label', `No ${label} data yet`);
+        return;
+      }
+      const width = Math.max(Math.round(root.getBoundingClientRect().width), 360); const height = 285;
+      root.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      const margin = {top: 12, right: 18, bottom: 38, left: 68};
+      const plotWidth = width - margin.left - margin.right; const plotHeight = height - margin.top - margin.bottom;
+      const timestamps = points.map((point, index) => Number.isFinite(Date.parse(point.timestamp)) ? Date.parse(point.timestamp) : index);
+      const firstTime = Math.min(...timestamps); const lastTime = Math.max(...timestamps);
+      const x = (time, index) => margin.left + (lastTime === firstTime ? index / Math.max(points.length - 1, 1) : (time - firstTime) / (lastTime - firstTime)) * plotWidth;
+      const values = [0];
+      points.forEach(point => {
+        [point[primaryKey], point[benchmarkKey]].forEach(value => { if (value != null && Number.isFinite(Number(value))) values.push(Number(value)); });
+      });
+      let minimum = Math.min(...values); let maximum = Math.max(...values);
+      const spread = maximum - minimum || Math.max(Math.abs(maximum), 1);
+      minimum -= spread * .12; maximum += spread * .12;
+      const y = value => margin.top + (maximum - value) / (maximum - minimum) * plotHeight;
+
+      for (let index = 0; index < 5; index += 1) {
+        const value = maximum - (maximum - minimum) * index / 4; const position = y(value);
+        root.append(svgNode('line', {x1: margin.left, x2: width - margin.right, y1: position, y2: position, stroke: 'rgba(23,32,29,.13)', 'stroke-width': 1}));
+        root.append(svgNode('text', {x: margin.left - 9, y: position + 4, 'text-anchor': 'end', fill: '#6f7771', 'font-size': 10}, axisFormatter(value)));
+      }
+      const tickIndexes = Array.from(new Set([0, Math.floor((points.length - 1) / 2), points.length - 1]));
+      tickIndexes.forEach(index => {
+        const position = x(timestamps[index], index); const date = new Date(points[index].timestamp);
+        root.append(svgNode('line', {x1: position, x2: position, y1: height - margin.bottom, y2: height - margin.bottom + 5, stroke: '#6f7771', 'stroke-width': 1}));
+        root.append(svgNode('text', {x: position, y: height - 13, 'text-anchor': index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle', fill: '#6f7771', 'font-size': 10}, date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})));
+      });
+
+      function drawSeries(key, name, color, dashed, openPoints) {
+        const chartPoints = points.map((point, index) => ({point, index, value: point[key]})).filter(item => item.value != null && Number.isFinite(Number(item.value)));
+        if (chartPoints.length < 2) return;
+        const path = chartPoints.map((item, pathIndex) => `${pathIndex ? 'L' : 'M'} ${x(timestamps[item.index], item.index).toFixed(2)} ${y(Number(item.value)).toFixed(2)}`).join(' ');
+        const attributes = {d: path, fill: 'none', stroke: color, 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'};
+        if (dashed) attributes['stroke-dasharray'] = '6 5';
+        root.append(svgNode('path', attributes));
+        chartPoints.forEach(item => {
+          const circle = svgNode('circle', {cx: x(timestamps[item.index], item.index), cy: y(Number(item.value)), r: 3.2, fill: openPoints ? '#f2f0e9' : color, stroke: color, 'stroke-width': 1.5});
+          circle.append(svgNode('title', {}, `${name} · ${new Date(item.point.timestamp).toLocaleString()} · ${valueFormatter(item.value)}`));
+          root.append(circle);
+        });
+      }
+      drawSeries(primaryKey, 'Strategy', '#c55b37', false, false);
+      drawSeries(benchmarkKey, 'S&P 500', '#17201d', true, true);
+      const latest = points[points.length - 1];
+      root.setAttribute('aria-label', `${label}: strategy ${valueFormatter(latest[primaryKey])}${latest[benchmarkKey] == null ? '; S&P 500 unavailable' : `; S&P 500 ${valueFormatter(latest[benchmarkKey])}`}`);
+    }
+
+    function renderPerformance(report) {
+      const summary = report.summary; const points = report.series || []; const benchmark = report.benchmark || {};
+      set('performanceProfit', krw(summary.total_profit_krw)); tone('performanceProfit', summary.total_profit_krw);
+      set('performanceProfitCaption', summary.actual_trade_count ? `${summary.actual_trade_count} actual interval${summary.actual_trade_count === 1 ? '' : 's'} · ${summary.excluded_trade_count} excluded` : 'No balance-backed trades yet');
+      set('performanceRoe', summary.overall_roe_pct == null ? '—' : pct(summary.overall_roe_pct)); tone('performanceRoe', summary.overall_roe_pct);
+      set('benchmarkProfit', summary.benchmark_profit_krw == null ? '—' : krw(summary.benchmark_profit_krw)); tone('benchmarkProfit', summary.benchmark_profit_krw);
+      set('benchmarkReturnCaption', summary.benchmark_roe_pct == null ? 'Daily benchmark unavailable for the full period' : `${pct(summary.benchmark_roe_pct)} · same balance and intervals`);
+      set('outperformance', summary.outperformance_pct == null ? '—' : pct(summary.outperformance_pct)); tone('outperformance', summary.outperformance_pct);
+      set('performanceCoverage', summary.actual_trade_count ? `${summary.actual_trade_count} included · ${summary.excluded_trade_count} excluded` : 'No data');
+
+      renderLineChart('performanceRoeChart', points, 'cumulative_roe_pct', 'benchmark_cumulative_roe_pct', value => pct(value), value => `${fmt(value, 1)}%`, 'Cumulative ROE');
+      renderLineChart('performanceProfitChart', points, 'cumulative_profit_krw', 'benchmark_cumulative_profit_krw', value => krw(value), value => {
+        const absolute = Math.abs(Number(value));
+        if (absolute >= 1_000_000) return `${Number(value) < 0 ? '−' : ''}₩${fmt(absolute / 1_000_000, 1)}M`;
+        if (absolute >= 1_000) return `${Number(value) < 0 ? '−' : ''}₩${fmt(absolute / 1_000, 0)}K`;
+        return krw(value);
+      }, 'Cumulative profit');
+
+      const method = $('performanceMethod'); method.replaceChildren();
+      method.append(document.createTextNode('ROE compounds each trade’s actual balance change over its own starting total equity, so later cash deposits or withdrawals do not rebase history. '));
+      if (benchmark.source_url) {
+        const link = document.createElement('a'); link.href = benchmark.source_url; link.target = '_blank'; link.rel = 'noreferrer'; link.textContent = `${benchmark.source} daily close`;
+        method.append(link, document.createTextNode(' is a price-index comparison excluding dividends and currency conversion.'));
+      }
+      if (benchmark.error) method.append(document.createTextNode(` Benchmark unavailable: ${benchmark.error}`));
+
+      const rows = $('performanceRows'); rows.replaceChildren();
+      const intervals = points.slice(1).reverse();
+      if (!intervals.length) {
+        const row = document.createElement('tr'); const cell = document.createElement('td'); cell.className = 'empty-log'; cell.colSpan = 6; cell.textContent = 'Complete a live trade with both account snapshots to begin performance tracking.'; row.append(cell); rows.append(row); return;
+      }
+      intervals.forEach(item => {
+        const row = document.createElement('tr');
+        const values = [
+          new Date(item.timestamp).toLocaleString(),
+          item.symbol,
+          krw(item.starting_equity_krw),
+          krw(item.trade_profit_krw),
+          pct(item.trade_roe_pct),
+          item.benchmark_period_roe_pct == null ? 'Unavailable' : pct(item.benchmark_period_roe_pct)
+        ];
+        values.forEach((value, index) => { const cell = document.createElement('td'); cell.textContent = value; if ((index === 3 || index === 4) && Number(index === 3 ? item.trade_profit_krw : item.trade_roe_pct) > 0) cell.classList.add('positive'); if ((index === 3 || index === 4) && Number(index === 3 ? item.trade_profit_krw : item.trade_roe_pct) < 0) cell.classList.add('negative'); row.append(cell); });
+        rows.append(row);
+      });
+    }
+
+    async function loadPerformance(force = false) {
+      if (performanceInFlight || (performanceLoaded && !force)) return;
+      performanceInFlight = true;
+      try { renderPerformance(await api('/api/performance?limit=500')); performanceLoaded = true; }
+      catch (error) { toast(error.message); }
+      finally { performanceInFlight = false; }
     }
 
     async function loadTradeLogs(force = false) {
@@ -1032,7 +1206,7 @@
       } catch (error) { toast(error.message); }
     });
     $('openBtn').addEventListener('click', async () => { if (!window.confirm(`Open a ${state.status.live_mode ? 'LIVE' : 'SIMULATED'} hedge? Spot cash plus futures margin is capped at ${krw(state.risk.max_experiment_krw)}.`)) return; try { render(await api('/api/trades/open', {method:'POST'})); toast('Hedge opened'); } catch (error) { toast(error.message); } });
-    $('closeBtn').addEventListener('click', async () => { if (!window.confirm('Close the app-managed hedge on both exchanges?')) return; try { render(await api('/api/trades/close', {method:'POST'})); await loadTradeLogs(true); toast('Hedge closed'); } catch (error) { toast(error.message); } });
+    $('closeBtn').addEventListener('click', async () => { if (!window.confirm('Close the app-managed hedge on both exchanges?')) return; try { render(await api('/api/trades/close', {method:'POST'})); await Promise.all([loadTradeLogs(true), loadPerformance(true)]); toast('Hedge closed'); } catch (error) { toast(error.message); } });
 
     refresh();
     window.setInterval(refresh, 2500);

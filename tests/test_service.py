@@ -10,12 +10,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from kimp_bot.config import default_config, load_config
 from kimp_bot.core import MarketSnapshot, Quote
-from kimp_bot.execution import OpenExecution
+from kimp_bot.execution import CloseExecution, OpenExecution
 from kimp_bot.exchanges import FuturesAccount, FuturesPosition, SpotAccount
 from kimp_bot.fx import FxRate
 from kimp_bot.risk import OpenOrderPlan
 from kimp_bot.service import ServiceError, TradingService
-from kimp_bot.state import PositionState, PositionStore
+from kimp_bot.state import AccountEquitySnapshot, PositionState, PositionStore
 
 
 class AccountBithumb:
@@ -104,6 +104,30 @@ class EstimatedOpenExecutor:
             message="Live hedge opened: 4.9 XRP",
             entry_estimated=True,
         )
+
+
+class LiveCloseExecutor:
+    live_trading = True
+
+    def close_hedged_position(self, snapshot, size) -> CloseExecution:
+        return CloseExecution(
+            live=True,
+            closed_size=size,
+            residual_size=0.0,
+            bithumb_fill_price=704,
+            binance_fill_price=0.501,
+            message=f"Live hedge closed: {size:g} XRP",
+        )
+
+
+class ClosingBalanceBithumb(AccountBithumb):
+    def fetch_account(self, symbol: str) -> SpotAccount:
+        return SpotAccount(krw_free=100_500_000, krw_total=100_500_000)
+
+
+class ClosingBalanceBinance(AccountBinance):
+    def fetch_account(self, symbol: str) -> FuturesAccount:
+        return FuturesAccount(usdt_free=10_050, usdt_total=10_050)
 
 
 class RecordingNotifier:
@@ -242,6 +266,56 @@ class ServiceTests(unittest.TestCase):
         )
         self.assertFalse(service.get_state()["position"]["is_open"])
 
+    def test_live_close_uses_total_account_balance_delta_for_profit_and_roe(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                bithumb=ClosingBalanceBithumb(),
+                binance=ClosingBalanceBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+            service._market = MarketSnapshot.now(
+                "XRP",
+                Quote(bid=0.5, ask=0.501, last=0.5005),
+                Quote(bid=704, ask=705, last=704.5),
+                Quote(bid=1400, ask=1400, last=1400),
+            )
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=4.9,
+                bithumb_price=705,
+                binance_price=0.501,
+                usd_krw=1400,
+                leverage=2,
+                source="managed",
+                managed=True,
+            )
+            position.set_balance_baseline(
+                AccountEquitySnapshot(
+                    timestamp="2026-07-21T00:00:00+00:00",
+                    bithumb_equity_krw=100_000_000,
+                    binance_equity_usdt=10_000,
+                    usd_krw=1400,
+                    total_equity_krw=114_000_000,
+                )
+            )
+            service._position = position
+            service.executor = LiveCloseExecutor()
+            service.arm_session("ARM 10000 KRW")
+
+            service.close_managed_position(reason="close")
+            log = service.get_trade_logs()[0]
+
+        self.assertEqual(log["pnl_source"], "account_balance")
+        self.assertEqual(log["balance_before_total_krw"], 114_000_000)
+        self.assertEqual(log["balance_after_total_krw"], 114_570_000)
+        self.assertEqual(log["actual_pnl_krw"], 570_000)
+        self.assertAlmostEqual(log["roe_pct"], 0.5)
+
     def test_repeated_identical_error_sends_one_notification(self) -> None:
         notifier = RecordingNotifier()
         with tempfile.TemporaryDirectory() as temporary:
@@ -343,6 +417,8 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(state["position"]["source"], "managed")
             self.assertTrue(state["position"]["managed"])
             self.assertTrue(state["position"]["entry_estimated"])
+            self.assertIsNotNone(state["position"]["balance_baseline_at"])
+            self.assertEqual(state["position"]["balance_baseline_total_krw"], 268_080)
             self.assertIsNotNone(store.load())
             message = next(message for message in notifier.messages if "KIMP hedge 체결" in message)
             self.assertIn("진입 김프", message)

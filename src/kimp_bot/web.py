@@ -46,6 +46,13 @@ def create_app(config_path: str | Path = "config/settings.yaml") -> FastAPI:
         except Exception as exc:
             raise _http_error(exc) from exc
 
+    @app.get("/api/performance")
+    def performance(limit: int = 500) -> dict[str, Any]:
+        try:
+            return service.get_performance(limit=min(limit, 500))
+        except Exception as exc:
+            raise _http_error(exc) from exc
+
     @app.post("/api/refresh")
     def refresh() -> dict[str, Any]:
         try:

@@ -2,8 +2,8 @@ trading:
   symbol: XRP
   order_amount_krw: 12000
   poll_interval_seconds: 3
-  entry_kimp_below_pct: 0
-  exit_kimp_above_pct: 1.5
+  entry_kimp_below_pct: -1.5
+  exit_kimp_above_pct: -1.1
   stop_loss_enabled: false
   stop_loss_kimp_below_pct: -1.5
   leverage: 2
