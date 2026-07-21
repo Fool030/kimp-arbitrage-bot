@@ -5,6 +5,7 @@ from dataclasses import asdict, replace
 from datetime import date, datetime, timezone
 from html import escape
 import os
+from pathlib import Path
 import re
 import threading
 import time
@@ -12,7 +13,7 @@ from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from kimp_bot.config import AppConfig, _validate
+from kimp_bot.config import AppConfig, _validate, save_config_changes
 from kimp_bot.core import (
     Action,
     MarketSnapshot,
@@ -54,6 +55,7 @@ class TradingService:
         fx: UsdKrwFxClient | None = None,
         store: PositionStore | None = None,
         trade_log_store: TradeLogStore | None = None,
+        config_path: str | Path | None = None,
         private_api_enabled: bool | None = None,
         notifier: NotificationSender | None = None,
     ) -> None:
@@ -66,6 +68,7 @@ class TradingService:
         self.trade_log_store = trade_log_store or TradeLogStore(
             self.store.path.with_name("trading_logs.json")
         )
+        self.config_path = Path(config_path) if config_path is not None else None
         self.executor = Executor(self.bithumb, self.binance, config.trading.live_trading)
         self.notifier = notifier or TelegramNotifier(
             self.config.telegram.bot_token,
@@ -423,6 +426,11 @@ class TradingService:
                 )
             except (TypeError, ValueError) as exc:
                 raise ServiceError(str(exc)) from exc
+            if self.config_path is not None:
+                try:
+                    save_config_changes(self.config_path, validated, set(changes))
+                except (OSError, ValueError) as exc:
+                    raise ServiceError(f"Failed to save settings: {exc}") from exc
             capital_cap_changed = (
                 validated.risk.max_experiment_krw != self.config.risk.max_experiment_krw
             )

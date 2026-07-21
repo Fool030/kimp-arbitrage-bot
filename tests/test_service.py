@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from kimp_bot.config import default_config
+from kimp_bot.config import default_config, load_config
 from kimp_bot.core import MarketSnapshot, Quote
 from kimp_bot.execution import OpenExecution
 from kimp_bot.exchanges import FuturesAccount, FuturesPosition, SpotAccount
@@ -371,6 +371,38 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(state["settings"]["order_amount_krw"], 11_000)
             self.assertEqual(state["risk"]["arm_phrase"], "ARM 12000 KRW")
             self.assertFalse(state["status"]["session_armed"])
+
+    def test_settings_update_is_persisted_and_reloaded(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            config_path = Path(temporary) / "settings.yaml"
+            config_path.write_text(
+                """trading:
+  order_amount_krw: 9000
+  live_trading: true
+risk:
+  max_experiment_krw: 10000
+exchanges:
+  binance:
+    market_type: swap
+""",
+                encoding="utf-8",
+            )
+            service = TradingService(
+                load_config(config_path),
+                store=PositionStore(Path(temporary) / "position.json"),
+                config_path=config_path,
+                private_api_enabled=False,
+            )
+
+            service.update_settings({"max_experiment_krw": 12_000, "order_amount_krw": 12_000})
+            reloaded = load_config(config_path)
+            saved = config_path.read_text(encoding="utf-8")
+
+        self.assertEqual(reloaded.risk.max_experiment_krw, 12_000)
+        self.assertEqual(reloaded.trading.order_amount_krw, 12_000)
+        self.assertIn("live_trading: true", saved)
+        self.assertIn("market_type: swap", saved)
+        self.assertNotIn("TELEGRAM_BOT_TOKEN", saved)
 
     def test_existing_account_hedge_is_detected_and_observe_only(self) -> None:
         bithumb = AccountBithumb()

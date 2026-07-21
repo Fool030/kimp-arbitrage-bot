@@ -16,8 +16,8 @@ from kimp_bot.service import ServiceError, TradingService
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
-def create_app(config_path: str = "config/settings.yaml") -> FastAPI:
-    service = TradingService(load_config(config_path))
+def create_app(config_path: str | Path = "config/settings.yaml") -> FastAPI:
+    service = TradingService(load_config(config_path), config_path=config_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
