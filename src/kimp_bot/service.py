@@ -3,11 +3,13 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import asdict, replace
 from datetime import date, datetime, timezone
+from html import escape
 import os
 import re
 import threading
 import time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from kimp_bot.config import AppConfig, _validate
 from kimp_bot.core import (
@@ -16,10 +18,11 @@ from kimp_bot.core import (
     PnlBreakdown,
     Quote,
     StrategyThresholds,
+    calculate_kimp_pct,
     calculate_pnl,
     decide_action,
 )
-from kimp_bot.execution import ExecutionError, Executor
+from kimp_bot.execution import CloseExecution, ExecutionError, Executor, OpenExecution
 from kimp_bot.exchanges import (
     BinanceFuturesClient,
     BithumbSpotClient,
@@ -29,6 +32,11 @@ from kimp_bot.exchanges import (
 )
 from kimp_bot.fx import UsdKrwFxClient
 from kimp_bot.state import PositionState, PositionStore
+from kimp_bot.telegram import NotificationSender, TelegramNotifier
+
+
+TELEGRAM_STATUS_INTERVAL_SECONDS = 60 * 60
+SEOUL_TIMEZONE = ZoneInfo("Asia/Seoul")
 
 
 class ServiceError(RuntimeError):
@@ -45,6 +53,7 @@ class TradingService:
         fx: UsdKrwFxClient | None = None,
         store: PositionStore | None = None,
         private_api_enabled: bool | None = None,
+        notifier: NotificationSender | None = None,
     ) -> None:
         self.config = _validate(config)
         self.settings = self.config.trading
@@ -53,6 +62,10 @@ class TradingService:
         self.fx = fx or UsdKrwFxClient()
         self.store = store or PositionStore()
         self.executor = Executor(self.bithumb, self.binance, config.trading.live_trading)
+        self.notifier = notifier or TelegramNotifier(
+            self.config.telegram.bot_token,
+            self.config.telegram.chat_id,
+        )
         keys = private_api_keys_configured()
         self.private_api_enabled = (
             all(keys.values()) if private_api_enabled is None else private_api_enabled
@@ -69,6 +82,7 @@ class TradingService:
         if self._position.symbol != self.settings.symbol:
             self._position = PositionState(symbol=self.settings.symbol)
         self._automation_enabled = self.settings.auto_trade
+        self._last_hourly_notification_at = time.monotonic() if self._automation_enabled else None
         self._session_armed = False
         self._trade_in_progress = False
         self._last_update: str | None = None
@@ -92,12 +106,21 @@ class TradingService:
                 target=self._run, name="kimp-market-poller", daemon=True
             )
             self._thread.start()
+            self._notify(self._format_service_event("시작"))
+            if self._automation_enabled:
+                self._last_hourly_notification_at = time.monotonic()
+                self._notify(
+                    self._format_automation_notification(True, "설정에 따라 서비스 시작 시 활성화")
+                )
 
     def stop(self) -> None:
+        was_running = bool(self._thread and self._thread.is_alive())
         self._stop_event.set()
         thread = self._thread
         if thread and thread.is_alive():
             thread.join(timeout=5)
+        if was_running:
+            self._notify(self._format_service_event("종료"))
 
     def _run(self) -> None:
         while not self._stop_event.is_set():
@@ -106,7 +129,9 @@ class TradingService:
                 self.poll_once()
             except Exception as exc:
                 with self._lock:
-                    self._errors["system"] = self._safe_error(exc)
+                    already_reported = self._safe_error(exc) in self._errors.values()
+                if not already_reported:
+                    self._record_error("system", exc)
             elapsed = time.monotonic() - started
             delay = max(self.settings.poll_interval_seconds - elapsed, 0.2)
             self._stop_event.wait(delay)
@@ -115,39 +140,31 @@ class TradingService:
         symbol = self.settings.symbol
         try:
             binance_quote = self.binance.fetch_quote(symbol)
-            with self._lock:
-                self._errors.pop("binance_market", None)
+            self._clear_error("binance_market")
         except Exception as exc:
-            with self._lock:
-                self._errors["binance_market"] = self._safe_error(exc)
+            self._record_error("binance_market", exc)
             raise
         try:
             bithumb_quote = self.bithumb.fetch_quote(symbol)
-            with self._lock:
-                self._errors.pop("bithumb_market", None)
+            self._clear_error("bithumb_market")
         except Exception as exc:
-            with self._lock:
-                self._errors["bithumb_market"] = self._safe_error(exc)
+            self._record_error("bithumb_market", exc)
             raise
 
         try:
             fx_rate = self.fx.fetch_usd_krw()
             usd_krw_quote = Quote(bid=fx_rate.rate, ask=fx_rate.rate, last=fx_rate.rate)
-            with self._lock:
-                self._errors.pop("fx", None)
+            self._clear_error("fx")
         except Exception as exc:
-            with self._lock:
-                self._errors["fx"] = self._safe_error(exc)
+            self._record_error("fx", exc)
             raise
 
         usdt_krw_quote = None
         try:
             usdt_krw_quote = self.bithumb.fetch_usdt_krw_quote()
-            with self._lock:
-                self._errors.pop("stablecoin_market", None)
+            self._clear_error("stablecoin_market")
         except Exception as exc:
-            with self._lock:
-                self._errors["stablecoin_market"] = self._safe_error(exc)
+            self._record_error("stablecoin_market", exc)
 
         snapshot = MarketSnapshot.now(
             symbol,
@@ -164,15 +181,17 @@ class TradingService:
             self._last_update = snapshot.timestamp.isoformat()
 
         if self.private_api_enabled:
+            self._clear_error("accounts")
             self._refresh_accounts(symbol)
         else:
-            with self._lock:
-                self._errors["accounts"] = "Private API keys are not configured"
+            self._record_error("accounts", "Private API keys are not configured")
 
         with self._lock:
             self._reconcile_external_position(snapshot)
             if evaluate:
                 self._evaluate_strategy(snapshot)
+            self._clear_error("system")
+            self._maybe_send_hourly_status(snapshot)
         return snapshot
 
     def _refresh_accounts(self, symbol: str) -> None:
@@ -180,20 +199,20 @@ class TradingService:
             spot = self.bithumb.fetch_account(symbol)
             with self._lock:
                 self._spot_account = spot
-                self._errors.pop("bithumb_account", None)
+                self._clear_error("bithumb_account")
         except Exception as exc:
             with self._lock:
                 self._spot_account = None
-                self._errors["bithumb_account"] = self._safe_error(exc)
+                self._record_error("bithumb_account", exc)
         try:
             futures = self.binance.fetch_account(symbol)
             with self._lock:
                 self._futures_account = futures
-                self._errors.pop("binance_account", None)
+                self._clear_error("binance_account")
         except Exception as exc:
             with self._lock:
                 self._futures_account = None
-                self._errors["binance_account"] = self._safe_error(exc)
+                self._record_error("binance_account", exc)
 
     def _reconcile_external_position(self, snapshot: MarketSnapshot) -> None:
         if self._position.managed:
@@ -241,6 +260,11 @@ class TradingService:
         external.spot_size = spot_size
         external.short_size = short_size
         if self._position.source != "external":
+            detail = (
+                f"관찰 전용 헤지 {matched_size:g} {snapshot.symbol}"
+                if matched_size > 0
+                else f"짝이 맞지 않는 노출 {detected_size:g} {snapshot.symbol}"
+            )
             self._add_activity(
                 "Position detected",
                 (
@@ -249,6 +273,14 @@ class TradingService:
                     else f"Unpaired account exposure: {detected_size:g} {snapshot.symbol}"
                 ),
             )
+            self._notify(
+                "⚠️ <b>외부 포지션 감지</b>\n"
+                "<code>OBSERVE ONLY</code>\n\n"
+                f"{self._html_line('상태', detail)}\n"
+                f"{self._html_line('Bithumb 현물', f'{spot_size:g} {snapshot.symbol}')}\n"
+                f"{self._html_line('Binance 숏', f'{short_size:g} {snapshot.symbol}')}\n\n"
+                "앱이 생성한 포지션이 아니므로 자동 청산하지 않습니다."
+            )
         self._position = external
 
     def _reconcile_managed_position(self) -> None:
@@ -256,8 +288,10 @@ class TradingService:
             return
         if not self._spot_account or not self._futures_account:
             self._position.hedge_verified = False
-            self._automation_enabled = False
-            self._errors["position_sync"] = "Managed hedge could not be verified on both exchanges"
+            self._set_automation_state(False, "양 거래소의 managed hedge 검증 실패")
+            self._record_error(
+                "position_sync", "Managed hedge could not be verified on both exchanges"
+            )
             return
         short_position = self._futures_account.position
         actual_short = short_position.base_size if short_position.side == "short" else 0.0
@@ -272,11 +306,12 @@ class TradingService:
         self._position.hedge_verified = verified
         self._position.foreign_quote_currency = short_position.quote_currency
         if verified:
-            self._errors.pop("position_sync", None)
+            self._clear_error("position_sync")
         else:
-            self._automation_enabled = False
-            self._errors["position_sync"] = (
-                "Managed hedge differs from exchange balances; automation was stopped"
+            self._set_automation_state(False, "실제 잔고와 managed hedge 불일치")
+            self._record_error(
+                "position_sync",
+                "Managed hedge differs from exchange balances; automation was stopped",
             )
 
     def _thresholds(self) -> StrategyThresholds:
@@ -303,7 +338,7 @@ class TradingService:
             return
         if self._last_action is Action.OPEN:
             if self._roll_daily_counter() >= self.config.risk.max_daily_entries:
-                self._errors["risk"] = "Daily entry limit reached"
+                self._record_error("risk", "Daily entry limit reached")
                 return
             self.open_managed_position()
         elif self._last_action in {Action.CLOSE, Action.STOP_LOSS} and self._position.managed:
@@ -320,21 +355,29 @@ class TradingService:
                 raise ServiceError(f'Type exactly "{arm_phrase}" to arm this session')
             self._session_armed = True
             self._add_activity("Live session", "Order placement armed for this process only")
+            self._notify(
+                "🔐 <b>라이브 세션 무장</b>\n"
+                "<code>LIVE ORDERS ENABLED</code>\n\n"
+                f"{self._html_line('자본 한도', f'{self.config.risk.max_experiment_krw:,.0f} KRW')}\n\n"
+                "이 프로세스에서 실제 주문이 허용되었습니다."
+            )
 
     def disarm_session(self) -> None:
         with self._lock:
             self._session_armed = False
-            self._automation_enabled = False
+            self._set_automation_state(False, "라이브 세션 무장 해제")
             self._add_activity("Live session", "Disarmed; automation stopped")
+            self._notify(
+                "🔓 <b>라이브 세션 무장 해제</b>\n"
+                "<code>LIVE ORDERS DISABLED</code>\n\n"
+                "실제 주문과 자동매매가 중지되었습니다."
+            )
 
     def set_automation(self, enabled: bool) -> None:
         with self._lock:
             if enabled and self.config.trading.live_trading and not self._session_armed:
                 raise ServiceError("Arm the live session before enabling automation")
-            self._automation_enabled = bool(enabled)
-            self._add_activity(
-                "Automation", "Strategy evaluation enabled" if enabled else "Strategy paused"
-            )
+            self._set_automation_state(bool(enabled), "사용자 설정 변경")
 
     def update_settings(self, changes: dict[str, Any]) -> None:
         allowed = {
@@ -382,7 +425,7 @@ class TradingService:
             self.executor.live_trading = validated.trading.live_trading
             if capital_cap_changed:
                 self._session_armed = False
-                self._automation_enabled = False
+                self._set_automation_state(False, "최대 자본 한도 변경")
             if self._market and self._market.symbol != self.settings.symbol:
                 self._market = None
                 self._spot_account = None
@@ -405,13 +448,18 @@ class TradingService:
             snapshot = self._market
             settings = self.settings
             capital_cap_krw = self.config.risk.max_experiment_krw
-            plan = self.executor.plan_open(snapshot, settings, capital_cap_krw)
-            if self.config.trading.live_trading:
-                self._assert_balances(
-                    plan.base_size,
-                    plan.maximum_spot_spend_krw,
-                    snapshot,
-                )
+            try:
+                plan = self.executor.plan_open(snapshot, settings, capital_cap_krw)
+                if self.config.trading.live_trading:
+                    self._assert_balances(
+                        plan.base_size,
+                        plan.maximum_spot_spend_krw,
+                        snapshot,
+                    )
+            except Exception as exc:
+                self._record_error("execution", exc)
+                self._add_activity("Trade blocked", self._safe_error(exc))
+                raise
             self._trade_in_progress = True
         try:
             result = self.executor.open_hedged_position(
@@ -435,11 +483,12 @@ class TradingService:
                 self.store.save(position)
                 self._daily_entries += 1
                 self._last_action = Action.OPEN
-                self._errors.pop("execution", None)
+                self._clear_error("execution")
                 self._add_activity("Trade", result.message)
+                self._notify(self._format_open_notification(snapshot, result, position))
         except Exception as exc:
             with self._lock:
-                self._errors["execution"] = self._safe_error(exc)
+                self._record_error("execution", exc)
                 self._add_activity("Trade blocked", self._safe_error(exc))
             if isinstance(exc, (ExecutionError, ServiceError)):
                 raise
@@ -462,8 +511,9 @@ class TradingService:
                 raise ServiceError("Managed hedge is not verified on both exchanges")
             snapshot = self._market
             size = self._position.size
+            position_before = replace(self._position)
             if reason == "manual":
-                self._automation_enabled = False
+                self._set_automation_state(False, "수동 청산 요청")
             self._trade_in_progress = True
         try:
             result = self.executor.close_hedged_position(snapshot, size)
@@ -477,11 +527,19 @@ class TradingService:
                     self._position.close()
                     self.store.clear()
                 self._last_action = Action.CLOSE
-                self._errors.pop("execution", None)
+                self._clear_error("execution")
                 self._add_activity("Trade", f"{result.message} · {reason}")
+                self._notify(
+                    self._format_close_notification(
+                        snapshot,
+                        result,
+                        position_before,
+                        reason,
+                    )
+                )
         except Exception as exc:
             with self._lock:
-                self._errors["execution"] = self._safe_error(exc)
+                self._record_error("execution", exc)
                 self._add_activity("Manual attention", self._safe_error(exc))
             if isinstance(exc, (ExecutionError, ServiceError)):
                 raise
@@ -604,6 +662,310 @@ class TradingService:
             estimated_fees_krw=turnover * fee_rate,
         )
 
+    def _set_automation_state(self, enabled: bool, reason: str) -> None:
+        if self._automation_enabled == enabled:
+            return
+        self._automation_enabled = enabled
+        self._last_hourly_notification_at = time.monotonic() if enabled else None
+        self._add_activity(
+            "Automation", "Strategy evaluation enabled" if enabled else "Strategy paused"
+        )
+        self._notify(self._format_automation_notification(enabled, reason))
+
+    def _maybe_send_hourly_status(self, snapshot: MarketSnapshot) -> None:
+        if not self._automation_enabled:
+            return
+        now = time.monotonic()
+        last_sent = self._last_hourly_notification_at
+        if last_sent is not None and now - last_sent < TELEGRAM_STATUS_INTERVAL_SECONDS:
+            return
+        self._last_hourly_notification_at = now
+        self._notify(self._format_hourly_status(snapshot))
+
+    @staticmethod
+    def _html(value: object) -> str:
+        return escape(str(value), quote=False)
+
+    @classmethod
+    def _html_line(cls, label: str, value: object) -> str:
+        return f"• <b>{cls._html(label)}</b>  <code>{cls._html(value)}</code>"
+
+    @classmethod
+    def _html_pre(cls, *lines: str) -> str:
+        return f"<pre>{cls._html(chr(10).join(lines))}</pre>"
+
+    def _format_service_event(self, event: str) -> str:
+        mode = "LIVE" if self.config.trading.live_trading else "SIMULATION"
+        automation = "ON" if self._automation_enabled else "OFF"
+        return (
+            f"🤖 <b>KIMP BOT · {self._html(event)}</b>\n"
+            f"<code>{mode} · {self._html(self.settings.symbol)} · AUTO {automation}</code>\n\n"
+            "💰 <b>운영 한도</b>\n"
+            f"{self._html_line('최대 자본', f'{self.config.risk.max_experiment_krw:,.0f} KRW')}\n\n"
+            f"🕒 <code>{self._now_text()}</code>"
+        )
+
+    def _format_automation_notification(self, enabled: bool, reason: str) -> str:
+        title = "🟢 <b>자동매매 · ON</b>" if enabled else "⚪️ <b>자동매매 · OFF</b>"
+        mode = "LIVE" if self.config.trading.live_trading else "SIMULATION"
+        lines = [
+            title,
+            f"<code>{mode} · {self._html(self.settings.symbol)}</code>",
+            "",
+            "🎯 <b>전략 설정</b>",
+            self._html_line("변경 사유", reason),
+            self._html_pre(
+                f"진입  ≤ {self.settings.entry_kimp_below_pct:.3f}%",
+                f"청산  ≥ {self.settings.exit_kimp_above_pct:.3f}%",
+            ),
+        ]
+        if self._market:
+            lines.extend(
+                [
+                    "",
+                    "📊 <b>현재 김프</b>",
+                    self._html_pre(
+                        f"현재  {self._market.kimp_pct:+.3f}%",
+                        f"진입  {self._market.entry_kimp_pct:+.3f}%",
+                        f"청산  {self._market.exit_kimp_pct:+.3f}%",
+                    ),
+                ]
+            )
+        lines.extend(["", f"🕒 <code>{self._now_text()}</code>"])
+        return "\n".join(lines)
+
+    def _format_hourly_status(self, snapshot: MarketSnapshot) -> str:
+        lines = [
+            "⏱ <b>AUTO TRADING · 1시간 리포트</b>",
+            f"<code>{self._html(snapshot.symbol)} · AUTO ON</code>",
+            "",
+            "📊 <b>김치 프리미엄</b>",
+            self._html_pre(
+                f"현재 김프  {snapshot.kimp_pct:+.3f}%  (last)",
+                f"진입 김프  {snapshot.entry_kimp_pct:+.3f}%  (ask / bid)",
+                f"청산 김프  {snapshot.exit_kimp_pct:+.3f}%  (bid / ask)",
+            ),
+            "",
+            "💹 <b>시장 가격</b>",
+            self._html_pre(
+                f"Bithumb   {snapshot.bithumb.last:,.4f} KRW",
+                f"Binance   {snapshot.binance.last:,.6f} USDT",
+                f"USD/KRW   {snapshot.usd_krw.last:,.2f}",
+            ),
+            self._html_line("환율 소스", snapshot.fx_source),
+        ]
+        if snapshot.usdt_krw:
+            lines.append(
+                self._html_line(
+                    "USDT/KRW",
+                    f"{snapshot.usdt_krw.last:,.2f} · FX 괴리 {snapshot.usdt_fx_gap_pct:+.3f}%",
+                )
+            )
+        lines.extend(["", "📦 <b>포지션</b>"])
+        if self._position.is_open:
+            entry_kimp = self._position.entry_kimp_pct
+            entry_kimp_text = f"{entry_kimp:.3f}%" if entry_kimp is not None else "N/A"
+            lines.extend(
+                [
+                    self._html_line(
+                        "보유",
+                        f"{self._position.size:g} {snapshot.symbol} · 진입 {entry_kimp_text}",
+                    )
+                ]
+            )
+            pnl = self._pnl(snapshot)
+            if pnl:
+                lines.append(
+                    self._html_pre(
+                        f"총손익    {pnl.gross_pnl_krw:+,.0f} KRW",
+                        f"수수료    {pnl.estimated_fees_krw:,.0f} KRW",
+                        f"순손익    {pnl.net_pnl_krw:+,.0f} KRW",
+                    )
+                )
+        else:
+            lines.append("<code>포지션 없음</code>")
+        balance_lines = []
+        if self._spot_account:
+            balance_lines.append(f"Bithumb   {self._spot_account.krw_free:,.0f} KRW")
+        if self._futures_account:
+            balance_lines.append(f"Binance   {self._futures_account.usdt_free:,.2f} USDT")
+        if balance_lines:
+            lines.extend(["", "💰 <b>가용 잔고</b>", self._html_pre(*balance_lines)])
+        lines.extend(
+            [
+                "",
+                self._html_line(
+                    "오늘 진입",
+                    f"{self._roll_daily_counter()} / {self.config.risk.max_daily_entries}",
+                ),
+                f"🕒 <code>{self._timestamp_text(snapshot.timestamp)}</code>",
+            ]
+        )
+        return "\n".join(lines)
+
+    def _format_open_notification(
+        self,
+        snapshot: MarketSnapshot,
+        result: OpenExecution,
+        position: PositionState,
+    ) -> str:
+        mode = "LIVE" if result.live else "SIMULATION"
+        price_note = "시세 기반 추정" if result.entry_estimated else "거래소 체결가"
+        spot_notional = result.matched_size * result.bithumb_fill_price
+        futures_notional = result.matched_size * result.binance_fill_price
+        entry_kimp = position.entry_kimp_pct
+        entry_kimp_text = f"{entry_kimp:+.3f}%" if entry_kimp is not None else "N/A"
+        return (
+            "✅ <b>KIMP hedge 체결</b>\n"
+            f"<code>{mode} · {self._html(snapshot.symbol)} · {result.matched_size:g}</code>\n\n"
+            "📌 <b>체결 요약</b>\n"
+            f"{self._html_line('진입 김프', entry_kimp_text)}\n"
+            f"{self._html_line('가격 기준', price_note)}\n\n"
+            "🏦 <b>Bithumb · Spot BUY</b>\n"
+            f"{self._html_line('체결가', f'{result.bithumb_fill_price:,.4f} KRW')}\n"
+            f"{self._html_line('체결금액', f'{spot_notional:,.0f} KRW')}\n\n"
+            "🌐 <b>Binance · Futures SHORT</b>\n"
+            f"{self._html_line('체결가', f'{result.binance_fill_price:,.6f} USDT')}\n"
+            f"{self._html_line('명목금액', f'{futures_notional:,.4f} USDT')}\n"
+            f"{self._html_line('레버리지', f'{result.plan.leverage}x')}\n\n"
+            "💰 <b>자본</b>\n"
+            f"{self._html_line('USD/KRW', f'{snapshot.usd_krw.last:,.2f}')}\n"
+            f"{self._html_line('예상 투입자본', f'{result.plan.maximum_committed_capital_krw:,.0f} KRW')}\n\n"
+            "🧾 <b>주문 ID</b>\n"
+            f"{self._html_line('Spot', result.spot_order_id)}\n"
+            f"{self._html_line('Futures', result.futures_order_id)}\n\n"
+            f"🕒 <code>{self._now_text()}</code>"
+        )
+
+    def _format_close_notification(
+        self,
+        snapshot: MarketSnapshot,
+        result: CloseExecution,
+        position: PositionState,
+        reason: str,
+    ) -> str:
+        bithumb_price = result.bithumb_fill_price or snapshot.bithumb.bid
+        binance_price = result.binance_fill_price or snapshot.binance.ask
+        entry_bithumb = position.entry_bithumb_krw or snapshot.bithumb.bid
+        entry_binance = position.entry_binance_usdt or snapshot.binance.ask
+        entry_fx = position.entry_usd_krw or snapshot.usd_krw.last
+        fee_rate = self.settings.estimated_fee_bps_per_leg / 10_000
+        turnover = result.closed_size * (
+            entry_bithumb
+            + bithumb_price
+            + (entry_binance * entry_fx)
+            + (binance_price * snapshot.usd_krw.last)
+        )
+        pnl = calculate_pnl(
+            size=result.closed_size,
+            entry_bithumb_krw=entry_bithumb,
+            entry_binance_usdt=entry_binance,
+            entry_usd_krw=entry_fx,
+            current_bithumb_krw=bithumb_price,
+            current_binance_usdt=binance_price,
+            current_usd_krw=snapshot.usd_krw.last,
+            estimated_fees_krw=turnover * fee_rate,
+        )
+        close_kimp = calculate_kimp_pct(
+            bithumb_price,
+            binance_price,
+            snapshot.usd_krw.last,
+        )
+        entry_kimp = position.entry_kimp_pct
+        if entry_kimp is None:
+            entry_kimp = calculate_kimp_pct(entry_bithumb, entry_binance, entry_fx)
+        reason_label = {
+            "manual": "수동 청산",
+            "close": "목표 김프 도달",
+            "stop_loss": "손절 기준 도달",
+        }.get(reason, reason)
+        residual = (
+            f"부분 청산 / 잔여 {result.residual_size:g} {snapshot.symbol}"
+            if result.residual_size > 0
+            else "전량 청산"
+        )
+        pnl_block = self._html_pre(
+            f"현물         {pnl.spot_pnl_krw:+,.0f} KRW",
+            (f"선물         {pnl.futures_pnl_krw:+,.0f} KRW  ({pnl.futures_pnl_usdt:+,.4f} USDT)"),
+            f"총손익       {pnl.gross_pnl_krw:+,.0f} KRW",
+            f"예상 수수료  {pnl.estimated_fees_krw:,.0f} KRW",
+            f"예상 순손익  {pnl.net_pnl_krw:+,.0f} KRW",
+        )
+        return (
+            "🏁 <b>KIMP hedge 청산</b>\n"
+            f"<code>{'LIVE' if result.live else 'SIMULATION'} · "
+            f"{self._html(snapshot.symbol)} · {result.closed_size:g}</code>\n\n"
+            "🎯 <b>청산 결과</b>\n"
+            f"{self._html_line('사유', reason_label)}\n"
+            f"{self._html_line('상태', residual)}\n"
+            f"{self._html_line('청산 수량', f'{result.closed_size:g} {snapshot.symbol}')}\n\n"
+            "📊 <b>김치 프리미엄</b>\n"
+            f"{self._html_line('진입 → 청산 김프', f'{entry_kimp:+.3f}% → {close_kimp:+.3f}%')}\n\n"
+            "💱 <b>청산 체결가</b>\n"
+            f"{self._html_line('Bithumb 매도 체결가', f'{bithumb_price:,.4f} KRW')}\n"
+            f"{self._html_line('Binance 숏 청산가', f'{binance_price:,.6f} USDT')}\n\n"
+            "💰 <b>예상 손익</b>\n"
+            f"{pnl_block}\n\n"
+            f"🕒 <code>{self._now_text()}</code>"
+        )
+
+    def _record_error(self, source: str, error: Exception | str) -> None:
+        message = self._safe_error(error)
+        error_type = error.__class__.__name__ if isinstance(error, Exception) else "ServiceError"
+        with self._lock:
+            previous = self._errors.get(source)
+            self._errors[source] = message
+        if previous == message:
+            return
+        lines = [
+            "🚨 <b>KIMP bot 오류</b>",
+            f"<code>AUTO {'ON' if self._automation_enabled else 'OFF'}</code>",
+            "",
+            "🔎 <b>오류 정보</b>",
+            self._html_line("영역", source),
+            self._html_line("유형", error_type),
+            f"<blockquote>{self._html(message)}</blockquote>",
+        ]
+        if self._market:
+            lines.extend(
+                [
+                    "📊 <b>발생 시점 시장</b>",
+                    self._html_line(
+                        "김프 / 심볼",
+                        f"{self._market.kimp_pct:+.3f}% · {self._market.symbol}",
+                    ),
+                ]
+            )
+        else:
+            lines.extend(["📊 <b>발생 시점 시장</b>", "<code>데이터 준비 전</code>"])
+        lines.extend(["", f"🕒 <code>{self._now_text()}</code>"])
+        self._notify("\n".join(lines))
+
+    def _clear_error(self, source: str) -> None:
+        with self._lock:
+            self._errors.pop(source, None)
+
+    def _notify(self, message: str) -> None:
+        try:
+            self.notifier.send(message)
+        except Exception as exc:
+            detail = self._safe_error(exc)
+            with self._lock:
+                previous = self._errors.get("telegram")
+                self._errors["telegram"] = detail
+                if previous != detail:
+                    self._add_activity("Telegram", f"Notification failed: {detail}")
+        else:
+            self._clear_error("telegram")
+
+    @staticmethod
+    def _timestamp_text(value: datetime) -> str:
+        return value.astimezone(SEOUL_TIMEZONE).strftime("%Y-%m-%d %H:%M:%S KST")
+
+    @classmethod
+    def _now_text(cls) -> str:
+        return cls._timestamp_text(datetime.now(timezone.utc))
+
     def _add_activity(self, label: str, message: str) -> None:
         self._activity.appendleft(
             {
@@ -617,7 +979,7 @@ class TradingService:
         return f"ARM {self.config.risk.max_experiment_krw:g} KRW"
 
     @staticmethod
-    def _safe_error(exc: Exception) -> str:
+    def _safe_error(exc: Exception | str) -> str:
         message = str(exc).replace("\n", " ")[:320]
         message = re.sub(r"(signature=)[^&\s]+", r"\1<redacted>", message)
         for variable in (
@@ -625,8 +987,12 @@ class TradingService:
             "BITHUMB_API_SECRET",
             "BINANCE_API_KEY",
             "BINANCE_API_SECRET",
+            "TELEGRAM_BOT_TOKEN",
+            "TELEGRAM_CHAT_ID",
         ):
             secret = os.getenv(variable)
             if secret:
                 message = message.replace(secret, "<redacted>")
-        return message or exc.__class__.__name__
+        return message or (
+            exc.__class__.__name__ if isinstance(exc, Exception) else "Unknown error"
+        )

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 import os
 
@@ -39,9 +39,20 @@ class RiskConfig:
 
 
 @dataclass(frozen=True)
+class TelegramConfig:
+    bot_token: str = field(default="", repr=False)
+    chat_id: str = field(default="", repr=False)
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.bot_token and self.chat_id)
+
+
+@dataclass(frozen=True)
 class AppConfig:
     trading: TradingConfig
     risk: RiskConfig
+    telegram: TelegramConfig = TelegramConfig()
     binance_market_type: str = "swap"
     bithumb_market_type: str = "spot"
 
@@ -103,6 +114,10 @@ def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:
 
     requested_live = bool(trading.get("live_trading", defaults.trading.live_trading))
     live_enabled = requested_live and os.getenv("KIMP_LIVE_TRADING", "").lower() == "true"
+    telegram_bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    telegram_chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if bool(telegram_bot_token) != bool(telegram_chat_id):
+        raise ValueError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID must be configured together")
 
     config = AppConfig(
         trading=TradingConfig(
@@ -157,6 +172,10 @@ def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:
             max_daily_entries=int(risk.get("max_daily_entries", defaults.risk.max_daily_entries)),
             min_krw_balance=float(risk.get("min_krw_balance", defaults.risk.min_krw_balance)),
             min_usdt_balance=float(risk.get("min_usdt_balance", defaults.risk.min_usdt_balance)),
+        ),
+        telegram=TelegramConfig(
+            bot_token=telegram_bot_token,
+            chat_id=telegram_chat_id,
         ),
         binance_market_type=str(binance.get("market_type", defaults.binance_market_type)),
         bithumb_market_type=str(bithumb.get("market_type", defaults.bithumb_market_type)),

@@ -1,11 +1,14 @@
 from dataclasses import replace
 from pathlib import Path
+import os
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from kimp_bot.config import _validate, default_config
+from kimp_bot.config import _validate, default_config, load_config
 
 
 class ConfigTests(unittest.TestCase):
@@ -47,3 +50,26 @@ class ConfigTests(unittest.TestCase):
             _validate(replace(config, risk=replace(config.risk, max_experiment_krw=0)))
         with self.assertRaises(ValueError):
             _validate(replace(config, trading=replace(config.trading, leverage=3)))
+
+    def test_telegram_credentials_are_loaded_from_environment(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            missing_config = Path(temporary) / "missing.yaml"
+            with patch.dict(
+                os.environ,
+                {"TELEGRAM_BOT_TOKEN": "bot-token", "TELEGRAM_CHAT_ID": "chat-id"},
+            ):
+                config = load_config(missing_config)
+
+        self.assertTrue(config.telegram.enabled)
+        self.assertEqual(config.telegram.bot_token, "bot-token")
+        self.assertEqual(config.telegram.chat_id, "chat-id")
+
+    def test_partial_telegram_configuration_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            missing_config = Path(temporary) / "missing.yaml"
+            with patch.dict(
+                os.environ,
+                {"TELEGRAM_BOT_TOKEN": "bot-token", "TELEGRAM_CHAT_ID": ""},
+            ):
+                with self.assertRaisesRegex(ValueError, "must be configured together"):
+                    load_config(missing_config)
