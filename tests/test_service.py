@@ -210,6 +210,38 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("Binance 숏 청산가", message)
         self.assertIn("예상 순손익", message)
 
+    def test_close_persists_trade_log_with_prices_kimp_fx_and_return(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            service = simulated_managed_service(Path(temporary) / "position.json")
+
+            service.close_managed_position(reason="close")
+            logs = service.get_trade_logs()
+
+        self.assertEqual(len(logs), 1)
+        log = logs[0]
+        self.assertEqual(log["symbol"], "XRP")
+        self.assertEqual(log["mode"], "simulation")
+        self.assertEqual(log["close_reason"], "close")
+        self.assertEqual(log["entry_bithumb_krw"], 705)
+        self.assertEqual(log["exit_bithumb_krw"], 704)
+        self.assertEqual(log["entry_binance_usdt"], 0.501)
+        self.assertEqual(log["exit_binance_usdt"], 0.501)
+        self.assertEqual(log["entry_usd_krw"], 1400)
+        self.assertEqual(log["exit_usd_krw"], 1400)
+        self.assertAlmostEqual(
+            log["entry_kimp_pct"],
+            (705 / (0.501 * 1400) - 1) * 100,
+        )
+        self.assertAlmostEqual(
+            log["exit_kimp_pct"],
+            (704 / (0.501 * 1400) - 1) * 100,
+        )
+        self.assertAlmostEqual(
+            log["return_pct"],
+            log["net_pnl_krw"] / log["capital_krw"] * 100,
+        )
+        self.assertFalse(service.get_state()["position"]["is_open"])
+
     def test_repeated_identical_error_sends_one_notification(self) -> None:
         notifier = RecordingNotifier()
         with tempfile.TemporaryDirectory() as temporary:

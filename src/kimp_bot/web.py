@@ -38,6 +38,14 @@ def create_app(config_path: str = "config/settings.yaml") -> FastAPI:
     def state() -> dict[str, Any]:
         return service.get_state()
 
+    @app.get("/api/trades/logs")
+    def trade_logs(limit: int = 100) -> dict[str, Any]:
+        try:
+            logs = service.get_trade_logs(limit=min(limit, 500))
+            return {"trades": logs}
+        except Exception as exc:
+            raise _http_error(exc) from exc
+
     @app.post("/api/refresh")
     def refresh() -> dict[str, Any]:
         try:

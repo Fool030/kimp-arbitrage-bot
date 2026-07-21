@@ -9,6 +9,7 @@ import re
 import threading
 import time
 from typing import Any
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from kimp_bot.config import AppConfig, _validate
@@ -31,7 +32,7 @@ from kimp_bot.exchanges import (
     private_api_keys_configured,
 )
 from kimp_bot.fx import UsdKrwFxClient
-from kimp_bot.state import PositionState, PositionStore
+from kimp_bot.state import PositionState, PositionStore, TradeLog, TradeLogStore
 from kimp_bot.telegram import NotificationSender, TelegramNotifier
 
 
@@ -52,6 +53,7 @@ class TradingService:
         binance: BinanceFuturesClient | None = None,
         fx: UsdKrwFxClient | None = None,
         store: PositionStore | None = None,
+        trade_log_store: TradeLogStore | None = None,
         private_api_enabled: bool | None = None,
         notifier: NotificationSender | None = None,
     ) -> None:
@@ -61,6 +63,9 @@ class TradingService:
         self.binance = binance or BinanceFuturesClient()
         self.fx = fx or UsdKrwFxClient()
         self.store = store or PositionStore()
+        self.trade_log_store = trade_log_store or TradeLogStore(
+            self.store.path.with_name("trading_logs.json")
+        )
         self.executor = Executor(self.bithumb, self.binance, config.trading.live_trading)
         self.notifier = notifier or TelegramNotifier(
             self.config.telegram.bot_token,
@@ -256,6 +261,7 @@ class TradingService:
             entry_estimated=entry_estimated,
             hedge_verified=matched_size > 0,
             foreign_quote_currency=(short_position.quote_currency if short_position else "USDT"),
+            leverage=(short_position.leverage if short_position else None),
         )
         external.spot_size = spot_size
         external.short_size = short_size
@@ -473,6 +479,7 @@ class TradingService:
                 bithumb_price=result.bithumb_fill_price,
                 binance_price=result.binance_fill_price,
                 usd_krw=snapshot.usd_krw.last,
+                leverage=result.plan.leverage,
                 source="managed" if result.live else "simulation",
                 managed=True,
                 entry_estimated=result.entry_estimated,
@@ -518,6 +525,7 @@ class TradingService:
         try:
             result = self.executor.close_hedged_position(snapshot, size)
             with self._lock:
+                trade_log = self._build_trade_log(snapshot, result, position_before, reason)
                 if result.residual_size > 0:
                     self._position.size = result.residual_size
                     self._position.spot_size = result.residual_size
@@ -526,6 +534,12 @@ class TradingService:
                 else:
                     self._position.close()
                     self.store.clear()
+                try:
+                    self.trade_log_store.append(trade_log)
+                    self._clear_error("trade_log")
+                except Exception as exc:
+                    self._record_error("trade_log", exc)
+                    self._add_activity("Trade log", f"Save failed: {self._safe_error(exc)}")
                 self._last_action = Action.CLOSE
                 self._clear_error("execution")
                 self._add_activity("Trade", f"{result.message} · {reason}")
@@ -613,6 +627,10 @@ class TradingService:
                 "activity": list(self._activity),
             }
 
+    def get_trade_logs(self, limit: int = 100) -> list[dict[str, Any]]:
+        with self._lock:
+            return [asdict(item) for item in self.trade_log_store.load(limit=limit)]
+
     def _market_dict(self, market: MarketSnapshot | None) -> dict[str, Any] | None:
         if not market:
             return None
@@ -660,6 +678,74 @@ class TradingService:
             current_binance_usdt=market.binance.ask,
             current_usd_krw=market.usd_krw.last,
             estimated_fees_krw=turnover * fee_rate,
+        )
+
+    def _build_trade_log(
+        self,
+        snapshot: MarketSnapshot,
+        result: CloseExecution,
+        position: PositionState,
+        reason: str,
+    ) -> TradeLog:
+        closed_at = datetime.now(timezone.utc).isoformat()
+        bithumb_price = result.bithumb_fill_price or snapshot.bithumb.bid
+        binance_price = result.binance_fill_price or snapshot.binance.ask
+        entry_bithumb = position.entry_bithumb_krw or snapshot.bithumb.bid
+        entry_binance = position.entry_binance_usdt or snapshot.binance.ask
+        entry_fx = position.entry_usd_krw or snapshot.usd_krw.last
+        leverage = position.entry_leverage or self.settings.leverage
+        fee_rate = self.settings.estimated_fee_bps_per_leg / 10_000
+        turnover = result.closed_size * (
+            entry_bithumb
+            + bithumb_price
+            + (entry_binance * entry_fx)
+            + (binance_price * snapshot.usd_krw.last)
+        )
+        pnl = calculate_pnl(
+            size=result.closed_size,
+            entry_bithumb_krw=entry_bithumb,
+            entry_binance_usdt=entry_binance,
+            entry_usd_krw=entry_fx,
+            current_bithumb_krw=bithumb_price,
+            current_binance_usdt=binance_price,
+            current_usd_krw=snapshot.usd_krw.last,
+            estimated_fees_krw=turnover * fee_rate,
+        )
+        capital_krw = result.closed_size * (entry_bithumb + (entry_binance * entry_fx / leverage))
+        entry_kimp = position.entry_kimp_pct
+        if entry_kimp is None:
+            entry_kimp = calculate_kimp_pct(entry_bithumb, entry_binance, entry_fx)
+        return TradeLog(
+            id=uuid4().hex,
+            symbol=snapshot.symbol,
+            mode="live" if result.live else "simulation",
+            opened_at=position.opened_at or closed_at,
+            closed_at=closed_at,
+            close_reason=reason,
+            size=result.closed_size,
+            residual_size=result.residual_size,
+            leverage=leverage,
+            entry_bithumb_krw=entry_bithumb,
+            exit_bithumb_krw=bithumb_price,
+            entry_binance_usdt=entry_binance,
+            exit_binance_usdt=binance_price,
+            entry_kimp_pct=entry_kimp,
+            exit_kimp_pct=calculate_kimp_pct(
+                bithumb_price,
+                binance_price,
+                snapshot.usd_krw.last,
+            ),
+            entry_usd_krw=entry_fx,
+            exit_usd_krw=snapshot.usd_krw.last,
+            capital_krw=capital_krw,
+            spot_pnl_krw=pnl.spot_pnl_krw,
+            futures_pnl_usdt=pnl.futures_pnl_usdt,
+            futures_pnl_krw=pnl.futures_pnl_krw,
+            gross_pnl_krw=pnl.gross_pnl_krw,
+            estimated_fees_krw=pnl.estimated_fees_krw,
+            net_pnl_krw=pnl.net_pnl_krw,
+            return_pct=(pnl.net_pnl_krw / capital_krw * 100 if capital_krw else 0.0),
+            entry_estimated=position.entry_estimated,
         )
 
     def _set_automation_state(self, enabled: bool, reason: str) -> None:
