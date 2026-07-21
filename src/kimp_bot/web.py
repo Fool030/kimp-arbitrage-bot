@@ -16,8 +16,8 @@ from kimp_bot.service import ServiceError, TradingService
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
-def create_app(config_path: str = "config/settings.yaml") -> FastAPI:
-    service = TradingService(load_config(config_path))
+def create_app(config_path: str | Path = "config/settings.yaml") -> FastAPI:
+    service = TradingService(load_config(config_path), config_path=config_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -37,6 +37,14 @@ def create_app(config_path: str = "config/settings.yaml") -> FastAPI:
     @app.get("/api/state")
     def state() -> dict[str, Any]:
         return service.get_state()
+
+    @app.get("/api/trades/logs")
+    def trade_logs(limit: int = 100) -> dict[str, Any]:
+        try:
+            logs = service.get_trade_logs(limit=min(limit, 500))
+            return {"trades": logs}
+        except Exception as exc:
+            raise _http_error(exc) from exc
 
     @app.post("/api/refresh")
     def refresh() -> dict[str, Any]:

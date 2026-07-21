@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 import os
+import tempfile
 
 from dotenv import load_dotenv
 import yaml
@@ -96,6 +97,53 @@ def _validate(config: AppConfig) -> AppConfig:
     if config.risk.max_daily_entries < 1:
         raise ValueError("risk.max_daily_entries must be positive")
     return replace(config, trading=replace(trading, symbol=symbol))
+
+
+def save_config_changes(
+    path: str | Path,
+    config: AppConfig,
+    changed_fields: set[str],
+) -> None:
+    """Atomically persist UI-editable fields without writing environment secrets."""
+
+    config_path = Path(path)
+    try:
+        raw = (
+            yaml.safe_load(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+        )
+    except yaml.YAMLError as exc:
+        raise ValueError(f"invalid YAML in {config_path}") from exc
+    raw = dict(_mapping(raw or {}, "root"))
+    trading = dict(_mapping(raw.get("trading"), "trading"))
+    risk = dict(_mapping(raw.get("risk"), "risk"))
+
+    for field_name in changed_fields:
+        if field_name == "max_experiment_krw":
+            risk[field_name] = config.risk.max_experiment_krw
+        else:
+            trading[field_name] = getattr(config.trading, field_name)
+    raw["trading"] = trading
+    raw["risk"] = risk
+
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = yaml.safe_dump(raw, allow_unicode=True, sort_keys=False)
+    original_mode = config_path.stat().st_mode & 0o777 if config_path.exists() else None
+    fd, temporary_name = tempfile.mkstemp(
+        dir=config_path.parent,
+        prefix="settings-",
+        text=True,
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as temporary:
+            temporary.write(payload)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        if original_mode is not None:
+            os.chmod(temporary_name, original_mode)
+        os.replace(temporary_name, config_path)
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
 
 
 def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:

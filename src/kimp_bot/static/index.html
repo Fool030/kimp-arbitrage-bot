@@ -163,6 +163,21 @@
     .event-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-top: 5px; }
     .event strong { display: block; font-size: 12px; font-weight: normal; }
     .event p { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
+    .trade-log-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 13px; }
+    .trade-log-summary .summary-card { min-height: 128px; }
+    .trade-log-summary .summary-value { margin-top: 17px; font-size: 29px; }
+    .trade-log-table-wrap { overflow-x: auto; margin: 0 -25px -25px; }
+    .trade-log-table { width: 100%; min-width: 1180px; border-collapse: collapse; font-size: 12px; }
+    .trade-log-table th, .trade-log-table td { padding: 15px 13px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+    .trade-log-table th:first-child, .trade-log-table td:first-child { padding-left: 25px; }
+    .trade-log-table th:last-child, .trade-log-table td:last-child { padding-right: 25px; text-align: right; }
+    .trade-log-table th { color: var(--muted); font-size: 9px; font-weight: normal; letter-spacing: .12em; text-transform: uppercase; white-space: nowrap; }
+    .trade-log-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .trade-log-table td strong { display: block; font-weight: normal; }
+    .trade-log-table td span { display: block; margin-top: 5px; color: var(--muted); font-size: 10px; }
+    .trade-log-table .empty-log { padding: 45px 25px; color: var(--muted); text-align: center; }
+    .trade-mode { display: inline-flex !important; width: max-content; margin-top: 6px !important; padding: 4px 7px; border-radius: 999px; background: var(--green-soft); color: var(--green) !important; letter-spacing: .08em; text-transform: uppercase; }
+    .trade-mode.simulation { background: var(--accent-soft); color: #7a3927 !important; }
     .toast { position: fixed; right: 24px; bottom: 24px; background: var(--ink); color: white; padding: 13px 17px; border-radius: 3px; font-size: 12px; box-shadow: var(--shadow); opacity: 0; transform: translateY(8px); pointer-events: none; transition: .2s; max-width: 360px; }
     .toast.show { opacity: 1; transform: translateY(0); }
     .fx-attribution { margin-top: 18px; color: var(--muted); font-size: 10px; }
@@ -292,6 +307,7 @@
       .layout { grid-template-columns: 1fr; }
       aside { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
       .metrics { grid-template-columns: repeat(2, 1fr); }
+      .trade-log-summary { grid-template-columns: repeat(2, 1fr); }
     }
     @media (max-width: 720px) {
       .shell { padding: 20px 15px 35px; }
@@ -319,6 +335,7 @@
       .pnl-bar-row { grid-template-columns: minmax(82px, 1fr) 1.5fr minmax(62px, auto); gap: 7px; }
       .fx-track { height: 92px; }
       #stableFxLabel { top: 68px; }
+      .trade-log-summary { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -339,6 +356,7 @@
       <button id="overviewTab" class="view-tab active" type="button" role="tab" aria-selected="true" aria-controls="overviewView" data-view="overview">Overview</button>
       <button id="marketsTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="marketsView" data-view="markets" tabindex="-1">Market detail</button>
       <button id="portfolioTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="portfolioView" data-view="portfolio" tabindex="-1">Portfolio &amp; risk</button>
+      <button id="tradesTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="tradesView" data-view="trades" tabindex="-1">Trading log</button>
       <button id="activityTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="activityView" data-view="activity" tabindex="-1">Activity</button>
     </nav>
 
@@ -491,6 +509,25 @@
           </section>
         </section>
 
+        <section id="tradesView" class="view-panel" role="tabpanel" aria-labelledby="tradesTab" data-view-panel="trades" hidden>
+          <div class="view-heading"><h1>Trading log</h1><p>Completed hedge trades with executable entry and exit prices, premium, FX, and fee-adjusted returns.</p></div>
+          <section class="trade-log-summary" aria-label="Trading log summary">
+            <article class="summary-card"><div class="summary-title">Realized trades</div><div id="logTradeCount" class="summary-value">0</div><div id="logTradeCountCaption" class="summary-caption">No completed trades</div></article>
+            <article class="summary-card"><div class="summary-title">Net profit</div><div id="logNetPnl" class="summary-value">₩0</div><div class="summary-caption">After estimated fees</div></article>
+            <article class="summary-card"><div class="summary-title">Win rate</div><div id="logWinRate" class="summary-value">—</div><div id="logWinRateCaption" class="summary-caption">No realized outcomes</div></article>
+            <article class="summary-card"><div class="summary-title">Portfolio return</div><div id="logReturn" class="summary-value">—</div><div id="logCapitalCaption" class="summary-caption">Capital-weighted</div></article>
+          </section>
+          <article class="panel">
+            <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Completed trades</div><div class="panel-subtitle">Newest first · returns use spot cash plus futures initial margin</div></div><div class="panel-meta">Up to 100</div></div>
+            <div class="trade-log-table-wrap">
+              <table class="trade-log-table">
+                <thead><tr><th>Closed</th><th>Trade</th><th>Size</th><th>Bithumb · KRW</th><th>Binance · USDT</th><th>KIMP</th><th>USD/KRW</th><th>Gross</th><th>Net after fees</th><th>Return</th></tr></thead>
+                <tbody id="tradeLogRows"><tr><td class="empty-log" colspan="10">Open and close a managed hedge to create the first trading log.</td></tr></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
         <section id="activityView" class="view-panel" role="tabpanel" aria-labelledby="activityTab" data-view-panel="activity" hidden>
           <div class="view-heading"><h1>Activity</h1><p>Recent market refreshes, strategy decisions, and order events in reverse chronological order.</p></div>
           <article class="panel">
@@ -543,6 +580,8 @@
     let pnlView = 'drivers';
     let balanceFocus = 'free';
     let selectedPnlKey = null;
+    let tradeLogsLoaded = false;
+    let tradeLogsInFlight = false;
     const $ = id => document.getElementById(id);
     const fmt = (value, digits = 2) => value == null || Number.isNaN(Number(value)) ? '—' : Number(value).toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
     const krw = value => value == null ? '—' : `${Number(value) < 0 ? '−' : ''}₩${Math.abs(Number(value)).toLocaleString('en-US', {maximumFractionDigits: 0})}`;
@@ -580,6 +619,7 @@
         if (active && moveFocus) tab.focus();
       });
       viewPanels.forEach(panel => { panel.hidden = panel.dataset.viewPanel !== name; });
+      if (name === 'trades') loadTradeLogs();
     }
     viewTabs.forEach((tab, index) => {
       tab.addEventListener('click', () => showView(tab.dataset.view));
@@ -847,6 +887,61 @@
       });
     }
 
+    function renderTradeLogs(items) {
+      const totalNet = items.reduce((sum, item) => sum + Number(item.net_pnl_krw || 0), 0);
+      const totalCapital = items.reduce((sum, item) => sum + Number(item.capital_krw || 0), 0);
+      const wins = items.filter(item => Number(item.net_pnl_krw) > 0).length;
+      const winRate = items.length ? wins / items.length * 100 : null;
+      const totalReturn = totalCapital > 0 ? totalNet / totalCapital * 100 : null;
+      set('logTradeCount', String(items.length));
+      set('logTradeCountCaption', items.length ? `${items.filter(item => item.residual_size > 0).length} partial · ${items.length - items.filter(item => item.residual_size > 0).length} fully closed` : 'No completed trades');
+      set('logNetPnl', krw(totalNet)); tone('logNetPnl', totalNet);
+      set('logWinRate', winRate == null ? '—' : `${fmt(winRate, 1)}%`);
+      set('logWinRateCaption', items.length ? `${wins} winning · ${items.length - wins} non-winning` : 'No realized outcomes');
+      set('logReturn', totalReturn == null ? '—' : pct(totalReturn)); tone('logReturn', totalReturn);
+      set('logCapitalCaption', totalCapital ? `${krw(totalCapital)} deployed` : 'Capital-weighted');
+
+      const root = $('tradeLogRows'); root.replaceChildren();
+      if (!items.length) {
+        const row = document.createElement('tr'); const cell = document.createElement('td');
+        cell.className = 'empty-log'; cell.colSpan = 10; cell.textContent = 'Open and close a managed hedge to create the first trading log.';
+        row.append(cell); root.append(row); return;
+      }
+      const reasonLabels = {manual: 'Manual close', close: 'Target reached', stop_loss: 'Stop loss'};
+      const makeCell = (primary, secondary = null) => {
+        const cell = document.createElement('td'); const main = document.createElement('strong'); main.textContent = primary; cell.append(main);
+        if (secondary != null) { const detail = document.createElement('span'); detail.textContent = secondary; cell.append(detail); }
+        return cell;
+      };
+      items.forEach(item => {
+        const row = document.createElement('tr'); const closed = new Date(item.closed_at);
+        const dateCell = makeCell(closed.toLocaleDateString(), closed.toLocaleTimeString());
+        const tradeCell = makeCell(`${item.symbol} · ${reasonLabels[item.close_reason] || item.close_reason}`, item.residual_size > 0 ? `Partial · ${fmt(item.residual_size, 6)} remaining` : `Fully closed · ${item.leverage}×`);
+        const badge = document.createElement('span'); badge.className = `trade-mode ${item.mode}`; badge.textContent = item.mode; tradeCell.append(badge);
+        const sizeCell = makeCell(fmt(item.size, 6), item.entry_estimated ? 'Entry price estimated' : 'Exchange fill prices');
+        const bithumbCell = makeCell(fmt(item.entry_bithumb_krw, 2), `→ ${fmt(item.exit_bithumb_krw, 2)}`);
+        const binanceCell = makeCell(fmt(item.entry_binance_usdt, 6), `→ ${fmt(item.exit_binance_usdt, 6)}`);
+        const kimpCell = makeCell(pct(item.entry_kimp_pct), `→ ${pct(item.exit_kimp_pct)}`);
+        const fxCell = makeCell(fmt(item.entry_usd_krw, 2), `→ ${fmt(item.exit_usd_krw, 2)}`);
+        const grossCell = makeCell(krw(item.gross_pnl_krw), `Spot ${krw(item.spot_pnl_krw)} · Short ${krw(item.futures_pnl_krw)}`);
+        const netCell = makeCell(krw(item.net_pnl_krw), `Fees ${krw(item.estimated_fees_krw)}`);
+        const returnCell = makeCell(pct(item.return_pct), `Capital ${krw(item.capital_krw)}`);
+        [[grossCell, item.gross_pnl_krw], [netCell, item.net_pnl_krw], [returnCell, item.return_pct]].forEach(([cell, value]) => {
+          if (Number(value) > 0) cell.classList.add('positive');
+          if (Number(value) < 0) cell.classList.add('negative');
+        });
+        row.append(dateCell, tradeCell, sizeCell, bithumbCell, binanceCell, kimpCell, fxCell, grossCell, netCell, returnCell); root.append(row);
+      });
+    }
+
+    async function loadTradeLogs(force = false) {
+      if (tradeLogsInFlight || (tradeLogsLoaded && !force)) return;
+      tradeLogsInFlight = true;
+      try { const result = await api('/api/trades/logs?limit=100'); renderTradeLogs(result.trades || []); tradeLogsLoaded = true; }
+      catch (error) { toast(error.message); }
+      finally { tradeLogsInFlight = false; }
+    }
+
     async function refresh() {
       if (requestInFlight) return;
       requestInFlight = true;
@@ -887,7 +982,7 @@
       } catch (error) { toast(error.message); }
     });
     $('openBtn').addEventListener('click', async () => { if (!window.confirm(`Open a ${state.status.live_mode ? 'LIVE' : 'SIMULATED'} hedge? Spot cash plus futures margin is capped at ${krw(state.risk.max_experiment_krw)}.`)) return; try { render(await api('/api/trades/open', {method:'POST'})); toast('Hedge opened'); } catch (error) { toast(error.message); } });
-    $('closeBtn').addEventListener('click', async () => { if (!window.confirm('Close the app-managed hedge on both exchanges?')) return; try { render(await api('/api/trades/close', {method:'POST'})); toast('Hedge closed'); } catch (error) { toast(error.message); } });
+    $('closeBtn').addEventListener('click', async () => { if (!window.confirm('Close the app-managed hedge on both exchanges?')) return; try { render(await api('/api/trades/close', {method:'POST'})); await loadTradeLogs(true); toast('Hedge closed'); } catch (error) { toast(error.message); } });
 
     refresh();
     window.setInterval(refresh, 2500);
