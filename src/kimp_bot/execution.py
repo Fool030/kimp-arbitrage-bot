@@ -4,8 +4,19 @@ from dataclasses import dataclass
 
 from kimp_bot.config import TradingConfig
 from kimp_bot.core import MarketSnapshot
-from kimp_bot.exchanges import BinanceFuturesClient, BithumbSpotClient, OrderFill
-from kimp_bot.risk import OpenOrderPlan, assert_live_order_cap, build_open_order_plan
+from kimp_bot.exchanges import (
+    BinanceFuturesClient,
+    BithumbSpotClient,
+    FuturesAccount,
+    OrderFill,
+    SpotAccount,
+)
+from kimp_bot.risk import (
+    OpenOrderPlan,
+    assert_live_order_cap,
+    build_maximum_open_order_plan,
+    build_open_order_plan,
+)
 
 
 class ExecutionError(RuntimeError):
@@ -52,12 +63,7 @@ class Executor:
         settings: TradingConfig,
         capital_cap_krw: float,
     ) -> OpenOrderPlan:
-        try:
-            spot_amount_step, price_step = self.bithumb.market_steps(snapshot.symbol)
-        except Exception:
-            spot_amount_step, price_step = 0.000001, 0.0001
-        futures_amount_step = self.binance.base_amount_step(snapshot.symbol)
-        amount_step = max(spot_amount_step, futures_amount_step)
+        amount_step, price_step = self._market_steps(snapshot.symbol)
         return build_open_order_plan(
             requested_krw=settings.order_amount_krw,
             spot_ask_krw=snapshot.bithumb.ask,
@@ -69,6 +75,35 @@ class Executor:
             amount_step=amount_step,
             price_step=price_step,
         )
+
+    def plan_max_open(
+        self,
+        snapshot: MarketSnapshot,
+        settings: TradingConfig,
+        spot_account: SpotAccount,
+        futures_account: FuturesAccount,
+    ) -> OpenOrderPlan:
+        amount_step, price_step = self._market_steps(snapshot.symbol)
+        return build_maximum_open_order_plan(
+            spot_free_krw=spot_account.krw_free,
+            futures_free_usdt=futures_account.usdt_free,
+            spot_ask_krw=snapshot.bithumb.ask,
+            futures_price_usdt=snapshot.binance.ask,
+            usd_krw=snapshot.usd_krw.ask,
+            slippage_bps=settings.max_slippage_bps,
+            leverage=settings.leverage,
+            estimated_fee_bps_per_leg=settings.estimated_fee_bps_per_leg,
+            amount_step=amount_step,
+            price_step=price_step,
+        )
+
+    def _market_steps(self, symbol: str) -> tuple[float, float]:
+        try:
+            spot_amount_step, price_step = self.bithumb.market_steps(symbol)
+        except Exception:
+            spot_amount_step, price_step = 0.000001, 0.0001
+        futures_amount_step = self.binance.base_amount_step(symbol)
+        return max(spot_amount_step, futures_amount_step), price_step
 
     def open_hedged_position(
         self,

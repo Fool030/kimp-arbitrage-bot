@@ -216,7 +216,8 @@
     .toast.show { opacity: 1; transform: translateY(0); }
     .fx-attribution { margin-top: 18px; color: var(--muted); font-size: 10px; }
     .fx-attribution a { color: inherit; }
-    .market-grid, .portfolio-grid { display: grid; grid-template-columns: 1.12fr .88fr; align-items: start; gap: 13px; }
+    .market-grid { display: grid; grid-template-columns: 1.12fr .88fr; align-items: start; gap: 13px; }
+    .portfolio-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(300px, .82fr); align-items: stretch; gap: 13px; }
     .market-route, .liquidity-panel { grid-column: 1 / -1; }
     .panel-head.compact { margin-bottom: 17px; }
     .panel-title-group { display: grid; gap: 5px; }
@@ -288,83 +289,54 @@
     .fx-gap { display: flex; align-items: baseline; justify-content: space-between; gap: 15px; padding-top: 13px; border-top: 1px solid var(--line); }
     .fx-gap strong { font-size: 24px; font-weight: normal; font-variant-numeric: tabular-nums; }
     .fx-gap span { color: var(--muted); font-size: 11px; text-align: right; }
-    .position-visual { display: grid; gap: 18px; }
-    .position-summary { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
-    .position-summary-value { font-size: 35px; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
-    .hedge-pair { display: grid; grid-template-columns: minmax(0, 1fr) 92px minmax(0, 1fr); align-items: stretch; }
-    .hedge-leg { min-width: 0; padding: 16px 17px; border: 1px solid var(--line); background: rgba(255,255,252,.4); }
-    .hedge-leg.spot { border-left: 3px solid var(--accent); }
-    .hedge-leg.short { border-right: 3px solid var(--green); text-align: right; }
-    .hedge-leg-side { display: block; color: var(--muted); font-size: 10px; letter-spacing: .11em; text-transform: uppercase; }
-    .hedge-leg strong { display: block; margin-top: 20px; font-size: 21px; font-weight: normal; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-    .hedge-leg-venue { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; }
-    .hedge-connector { position: relative; display: grid; place-items: center; }
-    .hedge-connector::before { content: ""; position: absolute; left: 0; right: 0; height: 1px; background: var(--line); }
-    .hedge-ratio {
-      position: relative; z-index: 1; display: grid; place-content: center; width: 76px; height: 76px;
-      border: 1px solid var(--line); border-radius: 50%; background: #f8f6ef; text-align: center;
-    }
-    .hedge-ratio strong { font-size: 15px; font-weight: normal; font-variant-numeric: tabular-nums; }
-    .hedge-ratio span { margin-top: 4px; color: var(--muted); font-size: 8px; letter-spacing: .08em; text-transform: uppercase; }
-    .hedge-pair[data-state="verified"] .hedge-ratio { border-color: rgba(39,101,77,.3); color: var(--green); background: var(--green-soft); }
-    .hedge-pair[data-state="mismatch"] .hedge-ratio { border-color: rgba(197,91,55,.35); color: #7a3927; background: var(--accent-soft); }
-    .hedge-verdict { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding-top: 14px; border-top: 1px solid var(--line); }
-    .hedge-verdict strong { font-size: 19px; font-weight: normal; }
-    .hedge-verdict span { color: var(--muted); font-size: 11px; text-align: right; }
-    .position-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; padding-top: 2px; }
+    .panel-statuses { display: flex; align-items: center; gap: 8px; }
+    .position-visual { display: grid; gap: 16px; }
+    .hedge-verdict { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 15px; border-bottom: 1px solid var(--line); }
+    .hedge-verdict strong { font-size: 28px; font-weight: normal; letter-spacing: -.025em; }
+    .hedge-verdict span { color: var(--muted); font-size: 11px; }
+    .hedge-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .hedge-leg { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; padding: 14px 15px; border: 1px solid var(--line); border-radius: 3px; background: rgba(255,255,252,.38); }
+    .hedge-leg-label { display: grid; gap: 5px; min-width: 0; }
+    .hedge-leg-side { color: var(--muted); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+    .hedge-leg strong { font-size: 15px; font-weight: normal; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .hedge-leg-venue { font-size: 12px; }
+    .hedge-leg-venue::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+    .hedge-leg.short .hedge-leg-venue::before { background: var(--green); }
+    .position-facts { display: grid; grid-template-columns: minmax(120px, .55fr) minmax(0, 1.45fr); gap: 22px; padding-top: 2px; }
     .position-fact { min-width: 0; }
-    .position-fact span { display: block; color: var(--muted); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
-    .position-fact strong { display: block; margin-top: 6px; font-size: 13px; font-weight: normal; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-    .liquidation-buffer { margin-top: 2px; padding-top: 15px; border-top: 1px solid var(--line); }
+    .position-fact span { display: block; color: var(--muted); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+    .position-fact strong { display: block; margin-top: 7px; font-size: 14px; font-weight: normal; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .liquidation-buffer { min-width: 0; }
     .buffer-head { display: flex; align-items: baseline; justify-content: space-between; gap: 15px; margin-bottom: 8px; }
     .buffer-head span { color: var(--muted); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
     .buffer-head strong { font-size: 13px; font-weight: normal; }
     .buffer-track { height: 7px; background: rgba(23,32,29,.07); overflow: hidden; }
     .buffer-fill { width: 0; height: 100%; background: var(--green); transition: width .28s ease; }
-    .risk-meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-    .risk-meter { display: grid; justify-items: center; gap: 8px; text-align: center; }
-    .meter-ring {
-      --progress: 0; display: grid; place-items: center; width: 92px; height: 92px; border-radius: 50%;
-      background: conic-gradient(var(--accent) calc(var(--progress) * 1%), rgba(23,32,29,.08) 0);
-      position: relative;
-    }
-    .meter-ring::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: var(--card); }
-    .meter-value { position: relative; z-index: 1; font-size: 14px; font-variant-numeric: tabular-nums; }
-    .risk-meter > span { color: var(--muted); font-size: 10px; letter-spacing: .09em; text-transform: uppercase; }
-    .risk-policy { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-top: 20px; padding-top: 15px; border-top: 1px solid var(--line); font-size: 11px; }
-    .risk-policy span { color: var(--muted); }
-    .risk-policy strong { font-weight: normal; }
-    .liquidity-legend { display: flex; align-items: center; gap: 13px; color: var(--muted); font-size: 10px; }
-    .liquidity-legend span { display: inline-flex; align-items: center; gap: 6px; }
-    .liquidity-legend i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
-    .liquidity-legend .locked { background: rgba(197,91,55,.45); }
+    .risk-meters { display: grid; gap: 19px; }
+    .risk-meter { display: grid; gap: 9px; }
+    .risk-meter-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .risk-meter-head span { color: var(--muted); font-size: 10px; letter-spacing: .09em; text-transform: uppercase; }
+    .risk-meter-head strong { font-size: 16px; font-weight: normal; font-variant-numeric: tabular-nums; }
+    .meter-track { --progress: 0; position: relative; height: 5px; overflow: hidden; background: rgba(23,32,29,.08); }
+    .meter-track::after { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--progress) * 1%); background: var(--accent); transition: width .28s ease; }
     .liquidity-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-    .liquidity-account { min-width: 0; padding: 17px; border: 1px solid var(--line); border-radius: 3px; background: rgba(255,255,252,.36); }
-    .liquidity-account-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .liquidity-account { min-width: 0; padding: 17px 18px; border: 1px solid var(--line); border-radius: 3px; background: rgba(255,255,252,.36); }
+    .liquidity-account-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
     .liquidity-identity { min-width: 0; }
     .liquidity-venue { display: block; color: var(--muted); font-size: 9px; letter-spacing: .13em; text-transform: uppercase; }
     .liquidity-name { display: block; margin-top: 5px; font-size: 15px; font-weight: normal; overflow-wrap: anywhere; }
-    .liquidity-ring {
-      --free-share: 0; position: relative; flex: 0 0 auto; display: grid; place-items: center; width: 58px; height: 58px;
-      border-radius: 50%; background: conic-gradient(var(--green) calc(var(--free-share) * 1%), rgba(197,91,55,.28) 0);
-    }
-    .liquidity-ring::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #f8f6ef; }
-    .liquidity-ring span { position: relative; z-index: 1; font-size: 10px; font-variant-numeric: tabular-nums; }
-    .liquidity-ring.is-empty, .liquidity-ring.is-unavailable { background: rgba(23,32,29,.08); }
-    .liquidity-total { margin-top: 18px; }
-    .liquidity-total span { display: block; color: var(--muted); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
-    .liquidity-total strong { display: block; margin-top: 6px; font-size: 19px; font-weight: normal; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-    .liquidity-breakdown { display: grid; grid-template-columns: 1fr 1fr; margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line); }
-    .liquidity-bucket { min-width: 0; }
-    .liquidity-bucket + .liquidity-bucket { margin-left: 12px; padding-left: 12px; border-left: 1px solid var(--line); }
-    .liquidity-bucket span { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 9px; }
-    .liquidity-bucket span::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
-    .liquidity-bucket.locked span::before { background: rgba(197,91,55,.45); }
-    .liquidity-bucket strong { display: block; margin-top: 5px; font-size: 11px; font-weight: normal; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .liquidity-share { flex: 0 0 auto; border-radius: 999px; padding: 5px 8px; color: var(--green); background: var(--green-soft); font-size: 9px; font-variant-numeric: tabular-nums; }
+    .liquidity-share.is-empty, .liquidity-share.is-unavailable { color: var(--muted); background: rgba(23,32,29,.07); }
+    .liquidity-balance { display: flex; align-items: flex-end; justify-content: space-between; gap: 15px; margin-top: 22px; }
+    .liquidity-primary, .liquidity-locked { min-width: 0; }
+    .liquidity-primary span, .liquidity-locked span { display: block; color: var(--muted); font-size: 9px; letter-spacing: .1em; text-transform: uppercase; }
+    .liquidity-primary strong { display: block; margin-top: 7px; font-size: 18px; font-weight: normal; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .liquidity-locked { text-align: right; }
+    .liquidity-locked strong { display: block; margin-top: 7px; font-size: 11px; font-weight: normal; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
     .liquidity-foot { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 15px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
     .liquidity-foot strong { color: var(--ink); font-weight: normal; }
     @media (prefers-reduced-motion: reduce) {
-      .price-marker, .fx-marker, .pnl-fill, .buffer-fill { transition: none; }
+      .price-marker, .fx-marker, .pnl-fill, .buffer-fill, .meter-track::after { transition: none; }
     }
     @media (max-width: 1120px) {
       .layout { grid-template-columns: 1fr; }
@@ -393,12 +365,9 @@
       .marker-label { min-width: 110px; }
       .quote-strip, .position-facts, .liquidity-list { grid-template-columns: 1fr; }
       .quote-item + .quote-item, .position-fact + .position-fact { padding-top: 12px; border-top: 1px solid var(--line); }
+      .hedge-verdict { align-items: flex-start; flex-direction: column; gap: 5px; }
       .hedge-pair { grid-template-columns: 1fr; }
-      .hedge-leg.short { border-right: 1px solid var(--line); border-left: 3px solid var(--green); text-align: left; }
-      .hedge-connector { min-height: 74px; }
-      .hedge-connector::before { top: 0; bottom: 0; left: 50%; right: auto; width: 1px; height: auto; }
-      .risk-meters { gap: 8px; }
-      .meter-ring { width: 76px; height: 76px; }
+      .position-facts { grid-template-columns: 1fr; }
       .pnl-bar-row { grid-template-columns: minmax(82px, 1fr) 1.5fr minmax(62px, auto); gap: 7px; }
       .fx-track { height: 92px; }
       #stableFxLabel { top: 68px; }
@@ -532,59 +501,50 @@
         </section>
 
         <section id="portfolioView" class="view-panel" role="tabpanel" aria-labelledby="portfolioTab" data-view-panel="portfolio" hidden>
-          <div class="view-heading"><h1>Portfolio &amp; risk</h1><p>See hedge alignment, liquidation distance, available liquidity, and every hard limit at a glance.</p></div>
+          <div class="view-heading"><h1>Portfolio &amp; risk</h1><p>Position health, hard limits, and spendable balances.</p></div>
           <section class="portfolio-grid">
             <article class="panel">
-              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Hedge construction</div><div class="panel-subtitle">Matched spot and short exposure</div></div><div id="positionRiskStatus" class="panel-meta">Flat</div></div>
+              <div class="panel-head compact"><div class="panel-title">Hedge position</div><div class="panel-statuses"><div id="positionRiskStatus" class="panel-meta">Flat</div><div id="hedgeStateBadge" class="position-badge">Ready</div></div></div>
               <div class="position-visual">
-                <div class="position-summary"><div><div class="eyebrow">Matched quantity</div><div id="positionSize" class="position-summary-value">—</div></div><div id="hedgeStateBadge" class="position-badge">Ready</div></div>
+                <div class="hedge-verdict"><strong id="hedgeVerdict">No position</strong><span>Short / spot exposure</span></div>
                 <div id="hedgePair" class="hedge-pair" data-state="flat" role="img" aria-label="No active hedge">
-                  <div class="hedge-leg spot"><span class="hedge-leg-side">Spot · long</span><strong id="spotLaneValue">—</strong><span class="hedge-leg-venue">Bithumb</span></div>
-                  <div class="hedge-connector" aria-hidden="true"><div class="hedge-ratio"><strong id="hedgePairRatio">—</strong><span>Short / spot</span></div></div>
-                  <div class="hedge-leg short"><span class="hedge-leg-side">Perpetual · short</span><strong id="shortLaneValue">—</strong><span class="hedge-leg-venue">Binance</span></div>
+                  <div class="hedge-leg spot"><div class="hedge-leg-label"><span class="hedge-leg-venue">Bithumb</span><span class="hedge-leg-side">Spot · long</span></div><strong id="spotLaneValue">—</strong></div>
+                  <div class="hedge-leg short"><div class="hedge-leg-label"><span class="hedge-leg-venue">Binance</span><span class="hedge-leg-side">Perpetual · short</span></div><strong id="shortLaneValue">—</strong></div>
                 </div>
-                <div class="hedge-verdict"><strong id="hedgeVerdict">No position</strong><span id="hedgeVerdictCopy">Both legs will appear here once opened.</span></div>
                 <div class="position-facts">
                   <div class="position-fact"><span>Entry premium</span><strong id="positionEntry">—</strong></div>
-                  <div class="position-fact"><span>Bithumb entry</span><strong id="spotEntry">—</strong></div>
-                  <div class="position-fact"><span>Short entry</span><strong id="shortEntry">—</strong></div>
+                  <div class="liquidation-buffer"><div class="buffer-head"><span>Liquidation headroom</span><strong id="liquidationPrice">—</strong></div><div class="buffer-track" role="progressbar" aria-label="Liquidation headroom" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0"><div id="liquidationBuffer" class="buffer-fill"></div></div></div>
                 </div>
-                <div class="liquidation-buffer"><div class="buffer-head"><span>Liquidation headroom</span><strong id="liquidationPrice">—</strong></div><div class="buffer-track" role="progressbar" aria-label="Liquidation headroom" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0"><div id="liquidationBuffer" class="buffer-fill"></div></div></div>
               </div>
             </article>
 
-            <article class="panel">
-              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Risk envelope</div><div class="panel-subtitle">Configured limits enforced server-side</div></div><div class="panel-meta">Live guardrails</div></div>
+            <article class="panel risk-panel">
+              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Risk limits</div><div class="panel-subtitle">Server-enforced guardrails</div></div></div>
               <div class="risk-meters">
-                <div class="risk-meter"><div id="capitalMeter" class="meter-ring" role="progressbar" aria-label="Capital budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="configuredAmount" class="meter-value">—</span></div><span id="capitalLimitLabel">of —</span></div>
-                <div class="risk-meter"><div id="entryMeter" class="meter-ring" role="progressbar" aria-label="Daily entries used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="dailyEntries" class="meter-value">—</span></div><span>Daily entries</span></div>
-                <div class="risk-meter"><div id="leverageMeter" class="meter-ring" role="progressbar" aria-label="Maximum leverage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="riskLeverage" class="meter-value">—</span></div><span>of 2× max</span></div>
+                <div class="risk-meter"><div class="risk-meter-head"><span>Capital budget</span><strong id="configuredAmount">—</strong></div><div id="capitalMeter" class="meter-track" role="progressbar" aria-label="Capital budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+                <div class="risk-meter"><div class="risk-meter-head"><span>Daily entries</span><strong id="dailyEntries">—</strong></div><div id="entryMeter" class="meter-track" role="progressbar" aria-label="Daily entries used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+                <div class="risk-meter"><div class="risk-meter-head"><span>Leverage · 2× max</span><strong id="riskLeverage">—</strong></div><div id="leverageMeter" class="meter-track" role="progressbar" aria-label="Maximum leverage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
               </div>
-              <div class="risk-policy"><span>External hedge policy</span><strong>Observe only</strong></div>
             </article>
 
             <article class="panel liquidity-panel">
               <div class="panel-head compact">
-                <div class="panel-title-group"><div class="panel-title">Account liquidity</div><div id="accountStatus" class="panel-subtitle">Waiting for APIs</div></div>
-                <div class="liquidity-legend" aria-label="Balance composition legend"><span><i></i>Available</span><span><i class="locked"></i>Locked</span></div>
+                <div class="panel-title-group"><div class="panel-title">Available balances</div><div id="accountStatus" class="panel-subtitle">Waiting for APIs</div></div>
               </div>
               <div id="liquidityList" class="liquidity-list">
                 <article class="liquidity-account">
-                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Bithumb</span><strong class="liquidity-name">KRW cash</strong></div><div id="bithumbKrwRing" class="liquidity-ring is-unavailable" role="img" aria-label="Bithumb KRW balance unavailable"><span id="bithumbKrwShare">—</span></div></div>
-                  <div class="liquidity-total"><span>Total balance</span><strong id="bithumbKrwTotal">—</strong></div>
-                  <div class="liquidity-breakdown"><div class="liquidity-bucket"><span>Available</span><strong id="bithumbKrwAvailable">—</strong></div><div class="liquidity-bucket locked"><span>Locked</span><strong id="bithumbKrwLocked">—</strong></div></div>
+                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Bithumb</span><strong class="liquidity-name">KRW cash</strong></div><div id="bithumbKrwRing" class="liquidity-share is-unavailable" role="img" aria-label="Bithumb KRW balance unavailable"><span id="bithumbKrwShare">—</span></div></div>
+                  <div class="liquidity-balance"><div class="liquidity-primary"><span>Available</span><strong id="bithumbKrwAvailable">—</strong></div><div class="liquidity-locked"><span>Locked</span><strong id="bithumbKrwLocked">—</strong></div></div>
                 </article>
                 <article class="liquidity-account">
-                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Bithumb</span><strong id="bithumbAssetLabel" class="liquidity-name">Asset</strong></div><div id="bithumbAssetRing" class="liquidity-ring is-unavailable" role="img" aria-label="Bithumb asset balance unavailable"><span id="bithumbAssetShare">—</span></div></div>
-                  <div class="liquidity-total"><span>Total balance</span><strong id="bithumbAssetTotal">—</strong></div>
-                  <div class="liquidity-breakdown"><div class="liquidity-bucket"><span>Available</span><strong id="bithumbAssetAvailable">—</strong></div><div class="liquidity-bucket locked"><span>Locked</span><strong id="bithumbAssetLocked">—</strong></div></div>
+                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Bithumb</span><strong id="bithumbAssetLabel" class="liquidity-name">Asset</strong></div><div id="bithumbAssetRing" class="liquidity-share is-unavailable" role="img" aria-label="Bithumb asset balance unavailable"><span id="bithumbAssetShare">—</span></div></div>
+                  <div class="liquidity-balance"><div class="liquidity-primary"><span>Available</span><strong id="bithumbAssetAvailable">—</strong></div><div class="liquidity-locked"><span>Locked</span><strong id="bithumbAssetLocked">—</strong></div></div>
                 </article>
                 <article class="liquidity-account">
-                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Binance</span><strong id="binanceBalanceLabel" class="liquidity-name">USDT collateral</strong></div><div id="binanceUsdtRing" class="liquidity-ring is-unavailable" role="img" aria-label="Binance collateral balance unavailable"><span id="binanceUsdtShare">—</span></div></div>
-                  <div class="liquidity-total"><span>Total balance</span><strong id="binanceUsdtTotal">—</strong></div>
-                  <div class="liquidity-breakdown"><div class="liquidity-bucket"><span>Available</span><strong id="binanceUsdtAvailable">—</strong></div><div class="liquidity-bucket locked"><span>Locked</span><strong id="binanceUsdtLocked">—</strong></div></div>
+                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Binance</span><strong id="binanceBalanceLabel" class="liquidity-name">USDT collateral</strong></div><div id="binanceUsdtRing" class="liquidity-share is-unavailable" role="img" aria-label="Binance collateral balance unavailable"><span id="binanceUsdtShare">—</span></div></div>
+                  <div class="liquidity-balance"><div class="liquidity-primary"><span>Available</span><strong id="binanceUsdtAvailable">—</strong></div><div class="liquidity-locked"><span>Locked</span><strong id="binanceUsdtLocked">—</strong></div></div>
                 </article>
-                <div class="liquidity-foot"><span>Short position · unrealized P&amp;L</span><strong id="binancePosition">—</strong></div>
+                <div class="liquidity-foot"><span>Binance unrealized P&amp;L</span><strong id="binancePosition">—</strong></div>
               </div>
             </article>
           </section>
@@ -658,7 +618,8 @@
         <section class="aside-panel">
           <div class="aside-title"><h2>Trade control</h2><span id="controlMode">Dry run</span></div>
           <div class="trade-actions">
-            <div class="row"><button id="armBtn" class="btn">Arm session</button><button id="automationBtn" class="btn">Start auto</button></div>
+            <div class="row"><button id="armBtn" class="btn">Arm session</button><button id="maxArmBtn" class="btn">Arm maximum</button></div>
+            <button id="automationBtn" class="btn">Start auto</button>
             <button id="openBtn" class="btn accent">Open capped hedge</button>
             <button id="closeBtn" class="btn dark">Close managed hedge</button>
           </div>
@@ -867,19 +828,17 @@
       const ratio = spotSize > 0 ? shortSize / spotSize * 100 : 0;
       const largestLeg = Math.max(spotSize, shortSize); const aligned = position.is_open && position.hedge_verified && largestLeg > 0 && Math.abs(spotSize - shortSize) / largestLeg <= .005;
       set('spotLaneValue', `${fmt(spotSize, 4)} ${next.settings.symbol}`); set('shortLaneValue', `${fmt(shortSize, 4)} ${next.settings.symbol}`);
-      set('hedgePairRatio', position.is_open && spotSize > 0 ? `${fmt(ratio, 1)}%` : '—');
       $('hedgePair').dataset.state = !position.is_open ? 'flat' : aligned ? 'verified' : 'mismatch';
       $('hedgePair').setAttribute('aria-label', position.is_open ? `Bithumb spot ${fmt(spotSize, 4)} ${next.settings.symbol}; Binance short ${fmt(shortSize, 4)} ${next.settings.symbol}; short to spot ratio ${spotSize > 0 ? `${fmt(ratio, 1)} percent` : 'unavailable'}` : 'No active hedge');
       if (!position.is_open) {
         set('positionRiskStatus', 'Flat'); set('hedgeStateBadge', 'Ready'); $('hedgeStateBadge').className = 'position-badge';
-        set('hedgeVerdict', 'No position'); set('hedgeVerdictCopy', 'Both legs will appear here once opened.');
+        set('hedgeVerdict', 'No position');
       } else {
         const external = position.source === 'external';
-        set('positionRiskStatus', external ? 'Observe only' : position.source);
+        set('positionRiskStatus', external ? 'Observe only' : 'Managed');
         set('hedgeStateBadge', aligned ? 'Verified' : position.hedge_verified ? 'Imbalanced' : 'Mismatch');
         $('hedgeStateBadge').className = `position-badge ${aligned ? '' : 'external'}`;
         set('hedgeVerdict', aligned ? `${fmt(ratio, 1)}% hedged` : 'Exposure mismatch');
-        set('hedgeVerdictCopy', aligned ? 'Spot and short quantities are aligned across both venues.' : position.hedge_verified ? 'Both legs are present, but their quantities do not match.' : 'Automation is paused until both exchange legs reconcile.');
       }
       const liquidation = futures && futures.position ? Number(futures.position.liquidation_price_usdt || 0) : 0;
       const current = market ? Number(market.binance.last || 0) : 0;
@@ -893,10 +852,11 @@
     function renderRiskMeters(next) {
       const capitalLimit = Number(next.risk.max_experiment_krw);
       const capitalProgress = Number(next.settings.order_amount_krw) / capitalLimit * 100;
+      const maximumNotional = next.status.maximum_cap_armed ? Number(next.risk.maximum_hedge_notional_krw) : null;
       const entryProgress = next.risk.max_daily_entries ? Number(next.risk.daily_entries) / Number(next.risk.max_daily_entries) * 100 : 0;
       const leverageProgress = Number(next.settings.leverage) / 2 * 100;
-      set('configuredAmount', krw(next.settings.order_amount_krw)); set('dailyEntries', `${next.risk.daily_entries} / ${next.risk.max_daily_entries}`); set('riskLeverage', `${fmt(next.settings.leverage, 0)}×`);
-      set('capitalCapLabel', `Capital cap · ${krw(capitalLimit)}`); set('capitalLimitLabel', `of ${krw(capitalLimit)}`);
+      set('configuredAmount', krw(maximumNotional == null ? next.settings.order_amount_krw : maximumNotional)); set('dailyEntries', `${next.risk.daily_entries} / ${next.risk.max_daily_entries}`); set('riskLeverage', `${fmt(next.settings.leverage, 0)}×`);
+      set('capitalCapLabel', maximumNotional == null ? `Capital cap · ${krw(capitalLimit)}` : `Hedge max · ${krw(maximumNotional)}`);
       setMeter('capitalMeter', capitalProgress); setMeter('entryMeter', entryProgress); setMeter('leverageMeter', leverageProgress);
     }
 
@@ -906,26 +866,26 @@
         const ring = $(`${prefix}Ring`);
         ring.classList.toggle('is-unavailable', !available);
         if (!available) {
-          ring.classList.remove('is-empty'); ring.style.setProperty('--free-share', 0);
-          set(`${prefix}Share`, '—'); set(`${prefix}Total`, '—'); set(`${prefix}Available`, '—'); set(`${prefix}Locked`, '—');
+          ring.classList.remove('is-empty');
+          set(`${prefix}Share`, '—'); set(`${prefix}Available`, '—'); set(`${prefix}Locked`, '—');
           ring.setAttribute('aria-label', 'Balance unavailable');
           return;
         }
         const freeValue = Number(free || 0); const totalValue = Number(total || 0); const lockedValue = Math.max(totalValue - freeValue, 0);
         const freeShare = totalValue > 0 ? clamp(freeValue / totalValue * 100, 0, 100) : 0;
-        ring.classList.toggle('is-empty', totalValue <= 0); ring.style.setProperty('--free-share', freeShare);
-        set(`${prefix}Share`, totalValue > 0 ? `${fmt(freeShare, 0)}%` : 'Empty');
-        set(`${prefix}Total`, formatter(totalValue)); set(`${prefix}Available`, formatter(freeValue)); set(`${prefix}Locked`, formatter(lockedValue));
+        ring.classList.toggle('is-empty', totalValue <= 0);
+        set(`${prefix}Share`, totalValue > 0 ? `${fmt(freeShare, 0)}% free` : 'Empty');
+        set(`${prefix}Available`, formatter(freeValue)); set(`${prefix}Locked`, formatter(lockedValue));
         ring.setAttribute('aria-label', totalValue > 0 ? `${fmt(freeShare, 0)} percent available, ${fmt(100 - freeShare, 0)} percent locked` : 'Empty balance');
       }
-      set('accountStatus', bithumb && binance ? 'Authenticated · availability by account' : 'Authenticated balances unavailable');
+      set('accountStatus', bithumb && binance ? 'Live account balances' : 'Balances unavailable');
       set('bithumbAssetLabel', `${symbol} asset`);
       update('bithumbKrw', Boolean(bithumb), bithumb && bithumb.krw_free, bithumb && bithumb.krw_total, value => krw(value));
       update('bithumbAsset', Boolean(bithumb), bithumb && bithumb.asset_free, bithumb && bithumb.asset_total, value => `${fmt(value, 4)} ${symbol}`);
       const collateral = binance ? binance.collateral_currency : 'USDT';
       set('binanceBalanceLabel', `${collateral} collateral`);
       update('binanceUsdt', Boolean(binance), binance && binance.usdt_free, binance && binance.usdt_total, value => `${fmt(value, 3)} ${collateral}`);
-      set('binancePosition', binance ? `${fmt(binance.position.base_size, 4)} ${symbol} · ${fmt(binance.position.unrealized_pnl_usdt, 3)} ${binance.position.quote_currency}` : '—');
+      set('binancePosition', binance ? `${fmt(binance.position.unrealized_pnl_usdt, 3)} ${binance.position.quote_currency}` : '—');
     }
 
     function render(next) {
@@ -941,7 +901,7 @@
       set('entryTarget', pct(settings.entry_kimp_below_pct));
       set('exitTarget', pct(settings.exit_kimp_above_pct));
       set('signalName', status.last_action.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase()));
-      set('modeTag', status.live_mode ? (status.session_armed ? 'Live · Armed' : 'Live · Disarmed') : 'Dry run');
+      set('modeTag', status.live_mode ? (status.session_armed ? (status.maximum_cap_armed ? 'Live · Max armed' : 'Live · Armed') : 'Live · Disarmed') : 'Dry run');
       set('controlMode', status.live_mode ? 'Live capital' : 'Simulation');
 
       if (market) {
@@ -971,14 +931,11 @@
         set('positionName', `${settings.symbol} Hedge`);
         set('positionBadge', external ? (position.hedge_verified ? 'External' : 'Unverified') : 'Managed');
         $('positionBadge').className = `position-badge ${external ? 'external' : ''}`;
-        set('positionSize', `${fmt(position.size, 6)} ${settings.symbol}`);
         set('positionEntry', `${pct(position.entry_kimp_pct)}${position.entry_estimated ? ' · estimated' : ''}`);
-        set('spotEntry', position.entry_bithumb_krw ? `${fmt(position.entry_bithumb_krw, 2)} KRW` : '—');
-        set('shortEntry', position.entry_binance_usdt ? `${fmt(position.entry_binance_usdt, 4)} USDT` : '—');
       } else {
         set('positionMode', 'No position'); set('positionName', 'Flat'); set('positionBadge', 'Ready');
         $('positionBadge').className = 'position-badge';
-        ['positionSize','positionEntry','spotEntry','shortEntry'].forEach(id => set(id, '—'));
+        set('positionEntry', '—');
       }
 
       const net = pnl ? pnl.net_pnl_krw : 0; set('netPnl', krw(net)); tone('netPnl', net);
@@ -991,7 +948,9 @@
       set('automationBtn', status.automation_enabled ? 'Pause auto' : 'Start auto');
       set('armBtn', status.live_mode ? (status.session_armed ? 'Disarm session' : 'Arm session') : 'Live disabled');
       $('armBtn').disabled = !status.live_mode;
-      set('controlCopy', position.source === 'external' ? 'An existing account hedge was detected. It is intentionally observe-only and cannot be closed or increased by this app.' : 'Dry-run orders model both legs. Live orders require both configuration gates and a per-session phrase.');
+      set('maxArmBtn', status.maximum_cap_armed ? 'Maximum armed' : (status.session_armed ? 'Disarm for max' : 'Arm maximum'));
+      $('maxArmBtn').disabled = !status.live_mode || status.session_armed || status.trade_in_progress || position.is_open || !status.accounts_connected || !market;
+      set('controlCopy', position.source === 'external' ? 'An existing account hedge was detected. It is intentionally observe-only and cannot be closed or increased by this app.' : 'Arm maximum matches the hedge notional to the smaller of Bithumb cash and FX-converted, leveraged Binance capacity.');
 
       const errors = Object.values(status.errors || {});
       set('errorBox', errors.join(' · ')); $('errorBox').classList.toggle('show', errors.length > 0);
@@ -1333,6 +1292,15 @@
       try {
         if (state.status.session_armed) render(await api('/api/control/disarm', {method:'POST'}));
         else { const phrase = window.prompt(`Type exactly: ${state.risk.arm_phrase}`); if (phrase != null) render(await api('/api/control/arm', {method:'POST', body:JSON.stringify({phrase})})); }
+      } catch (error) { toast(error.message); }
+    });
+    $('maxArmBtn').addEventListener('click', async () => {
+      const phrase = window.prompt('This replaces the capital cap and budget with the current balance-backed maximum. Type exactly: ARM MAX');
+      if (phrase == null) return;
+      try {
+        const next = await api('/api/control/arm-max', {method:'POST', body:JSON.stringify({phrase})});
+        render(next); populateForm(next.settings, next.risk);
+        toast(`Maximum hedge armed at ${krw(next.risk.maximum_hedge_notional_krw)}`);
       } catch (error) { toast(error.message); }
     });
     $('openBtn').addEventListener('click', async () => { if (!window.confirm(`Open a ${state.status.live_mode ? 'LIVE' : 'SIMULATED'} hedge? Spot cash plus futures margin is capped at ${krw(state.risk.max_experiment_krw)}.`)) return; try { render(await api('/api/trades/open', {method:'POST'})); toast('Hedge opened'); } catch (error) { toast(error.message); } });

@@ -62,6 +62,9 @@ class AccountBinance:
             ),
         )
 
+    def base_amount_step(self, symbol: str) -> float:
+        return 0.1
+
 
 class AccountFx:
     def __init__(self, rate: float = 1400.0) -> None:
@@ -104,6 +107,59 @@ class EstimatedOpenExecutor:
             message="Live hedge opened: 4.9 XRP",
             entry_estimated=True,
         )
+
+
+class AdaptiveMaxExecutor:
+    live_trading = True
+
+    def __init__(self) -> None:
+        self.open_amounts: list[float] = []
+
+    @staticmethod
+    def _plan(requested_krw: float, spot_spend_krw: float) -> OpenOrderPlan:
+        return OpenOrderPlan(
+            requested_krw=requested_krw,
+            max_limit_price_krw=705,
+            base_size=10,
+            maximum_spot_spend_krw=spot_spend_krw,
+            maximum_futures_margin_krw=requested_krw - spot_spend_krw - 100,
+            maximum_committed_capital_krw=requested_krw - 100,
+            leverage=2,
+        )
+
+    def plan_max_open(self, snapshot, settings, spot_account, futures_account) -> OpenOrderPlan:
+        if snapshot.bithumb.ask <= 705:
+            return self._plan(12_000, 9_000)
+        return self._plan(8_000, 7_000)
+
+    def plan_open(self, snapshot, settings, capital_cap_krw) -> OpenOrderPlan:
+        if settings.order_amount_krw > 8_000:
+            return self._plan(settings.order_amount_krw, 10_000)
+        return self._plan(settings.order_amount_krw, 7_000)
+
+    def open_hedged_position(self, snapshot, settings, capital_cap_krw) -> OpenExecution:
+        self.open_amounts.append(settings.order_amount_krw)
+        plan = self.plan_open(snapshot, settings, capital_cap_krw)
+        return OpenExecution(
+            live=True,
+            plan=plan,
+            matched_size=plan.base_size,
+            bithumb_fill_price=snapshot.bithumb.ask,
+            binance_fill_price=snapshot.binance.ask,
+            spot_order_id="spot-max",
+            futures_order_id="short-max",
+            message="Live maximum hedge opened",
+        )
+
+
+class TightBalanceBithumb(AccountBithumb):
+    def fetch_account(self, symbol: str) -> SpotAccount:
+        return SpotAccount(krw_free=10_000, krw_total=10_000)
+
+
+class FlatBalanceBinance(AccountBinance):
+    def fetch_account(self, symbol: str) -> FuturesAccount:
+        return FuturesAccount(usdt_free=100, usdt_total=100)
 
 
 class LiveCloseExecutor:
@@ -452,6 +508,115 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(state["settings"]["order_amount_krw"], 11_000)
             self.assertEqual(state["risk"]["arm_phrase"], "ARM 12000 KRW")
             self.assertFalse(state["status"]["session_armed"])
+
+    def test_maximum_arm_sets_balance_backed_cap_and_persists_it(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            config_path = Path(temporary) / "settings.yaml"
+            config_path.write_text(
+                """trading:
+  order_amount_krw: 9000
+  live_trading: true
+risk:
+  max_experiment_krw: 10000
+""",
+                encoding="utf-8",
+            )
+            service = TradingService(
+                config,
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                config_path=config_path,
+                private_api_enabled=False,
+            )
+            service._market = MarketSnapshot.now(
+                "XRP",
+                Quote(bid=0.5, ask=0.501, last=0.5005),
+                Quote(bid=704, ask=705, last=704.5),
+                Quote(bid=1400, ask=1400, last=1400),
+            )
+            service._spot_account = SpotAccount(krw_free=100_000, krw_total=100_000)
+            service._futures_account = FuturesAccount(usdt_free=100, usdt_total=100)
+
+            service.arm_max_session("ARM MAX")
+
+            state = service.get_state()
+            reloaded = load_config(config_path)
+
+        maximum_cap = state["risk"]["max_experiment_krw"]
+        maximum_notional = state["risk"]["maximum_hedge_notional_krw"]
+        self.assertTrue(state["status"]["session_armed"])
+        self.assertGreater(maximum_cap, 10_000)
+        self.assertGreater(maximum_cap, maximum_notional)
+        self.assertEqual(state["risk"]["maximum_cap_limiting_venue"], "bithumb")
+        self.assertEqual(state["settings"]["order_amount_krw"], maximum_cap)
+        self.assertEqual(reloaded.risk.max_experiment_krw, maximum_cap)
+        self.assertEqual(reloaded.trading.order_amount_krw, maximum_cap)
+        self.assertEqual(state["risk"]["arm_phrase"], f"ARM {maximum_cap:.0f} KRW")
+
+    def test_maximum_arm_reduces_entry_budget_when_market_allocation_changes(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                bithumb=TightBalanceBithumb(),
+                binance=FlatBalanceBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+            executor = AdaptiveMaxExecutor()
+            service.executor = executor
+            service._market = MarketSnapshot.now(
+                "XRP",
+                Quote(bid=0.5, ask=0.501, last=0.5005),
+                Quote(bid=704, ask=705, last=704.5),
+                Quote(bid=1400, ask=1400, last=1400),
+            )
+            service._spot_account = SpotAccount(krw_free=10_000, krw_total=10_000)
+            service._futures_account = FuturesAccount(usdt_free=100, usdt_total=100)
+            service.arm_max_session("ARM MAX")
+            service._market = MarketSnapshot.now(
+                "XRP",
+                Quote(bid=0.5, ask=0.501, last=0.5005),
+                Quote(bid=714, ask=715, last=714.5),
+                Quote(bid=1400, ask=1400, last=1400),
+            )
+
+            service.open_managed_position()
+
+            state = service.get_state()
+
+        self.assertEqual(executor.open_amounts, [8_000])
+        self.assertEqual(state["risk"]["max_experiment_krw"], 12_000)
+        self.assertEqual(state["settings"]["order_amount_krw"], 12_000)
+        self.assertTrue(state["status"]["maximum_cap_armed"])
+        self.assertTrue(state["position"]["is_open"])
+        self.assertTrue(
+            any("adjusted to current balances" in item["message"] for item in state["activity"])
+        )
+
+    def test_maximum_arm_rejects_wrong_phrase_without_changing_cap(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+
+            with self.assertRaisesRegex(ServiceError, "ARM MAX"):
+                service.arm_max_session("ARM 10000 KRW")
+
+            state = service.get_state()
+
+        self.assertFalse(state["status"]["session_armed"])
+        self.assertEqual(state["risk"]["max_experiment_krw"], 10_000)
 
     def test_settings_update_is_persisted_and_reloaded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

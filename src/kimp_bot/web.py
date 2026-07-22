@@ -77,6 +77,14 @@ def create_app(config_path: str | Path = "config/settings.yaml") -> FastAPI:
         except Exception as exc:
             raise _http_error(exc) from exc
 
+    @app.post("/api/control/arm-max")
+    def arm_max(payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            service.arm_max_session(str(payload.get("phrase", "")))
+            return service.get_state()
+        except Exception as exc:
+            raise _http_error(exc) from exc
+
     @app.post("/api/control/disarm")
     def disarm() -> dict[str, Any]:
         service.disarm_session()
