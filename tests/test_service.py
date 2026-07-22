@@ -148,6 +148,11 @@ class FailingBinance(AccountBinance):
         raise RuntimeError("quote feed unavailable")
 
 
+class FailingAccountBithumb(AccountBithumb):
+    def fetch_account(self, symbol: str) -> SpotAccount:
+        raise RuntimeError("Bithumb account unavailable")
+
+
 def simulated_managed_service(
     path: Path,
     notifier: RecordingNotifier | None = None,
@@ -553,6 +558,91 @@ exchanges:
             state = service.get_state()
             self.assertFalse(state["position"]["hedge_verified"])
             self.assertIn("position_sync", state["status"]["errors"])
+
+    def test_account_lookup_failure_does_not_report_a_false_position_mismatch(self) -> None:
+        config = default_config()
+        config = replace(
+            config,
+            trading=replace(
+                config.trading,
+                entry_kimp_below_pct=-1,
+                exit_kimp_above_pct=0,
+            ),
+        )
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            store = PositionStore(Path(temporary) / "position.json")
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=15,
+                bithumb_price=690,
+                binance_price=0.49,
+                usd_krw=1400,
+                source="managed",
+                managed=True,
+            )
+            store.save(position)
+            service = TradingService(
+                config,
+                bithumb=FailingAccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=store,
+                private_api_enabled=True,
+                notifier=notifier,
+            )
+
+            service.poll_once()
+            state = service.get_state()
+
+        self.assertTrue(state["position"]["hedge_verified"])
+        self.assertEqual(state["status"]["last_action"], "hold")
+        self.assertIn("bithumb_account", state["status"]["errors"])
+        self.assertNotIn("position_sync", state["status"]["errors"])
+        error_messages = [message for message in notifier.messages if "KIMP bot 오류" in message]
+        self.assertEqual(len(error_messages), 1)
+        self.assertIn("bithumb_account", error_messages[0])
+
+    def test_account_reconciliation_is_skipped_while_a_trade_is_in_progress(self) -> None:
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                default_config(),
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=True,
+                notifier=notifier,
+            )
+            service._trade_in_progress = True
+
+            service.poll_once(evaluate=False)
+            state = service.get_state()
+
+        self.assertFalse(state["position"]["is_open"])
+        self.assertEqual(state["status"]["last_action"], "hold")
+        self.assertFalse(any("외부 포지션 감지" in message for message in notifier.messages))
+
+    def test_second_service_cannot_poll_the_same_position_store(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            store_path = Path(temporary) / "position.json"
+            first = TradingService(
+                default_config(),
+                store=PositionStore(store_path),
+                private_api_enabled=False,
+            )
+            second = TradingService(
+                default_config(),
+                store=PositionStore(store_path),
+                private_api_enabled=False,
+            )
+            first._acquire_instance_lock()
+            try:
+                with self.assertRaisesRegex(ServiceError, "Another KIMP bot instance"):
+                    second.poll_once(evaluate=False)
+            finally:
+                first._release_instance_lock()
 
     def test_exchange_signatures_are_redacted_from_errors(self) -> None:
         message = TradingService._safe_error(

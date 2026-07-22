@@ -3,13 +3,14 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import asdict, replace
 from datetime import date, datetime, timezone
+import fcntl
 from html import escape
 import os
 from pathlib import Path
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, TextIO
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -94,6 +95,8 @@ class TradingService:
         self.keys_configured = keys
 
         self._lock = threading.RLock()
+        self._poll_lock = threading.Lock()
+        self._instance_lock_file: TextIO | None = None
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._market: MarketSnapshot | None = None
@@ -122,11 +125,16 @@ class TradingService:
         with self._lock:
             if self._thread and self._thread.is_alive():
                 return
-            self._stop_event.clear()
-            self._thread = threading.Thread(
-                target=self._run, name="kimp-market-poller", daemon=True
-            )
-            self._thread.start()
+            self._acquire_instance_lock()
+            try:
+                self._stop_event.clear()
+                self._thread = threading.Thread(
+                    target=self._run, name="kimp-market-poller", daemon=True
+                )
+                self._thread.start()
+            except Exception:
+                self._release_instance_lock()
+                raise
             self._notify(self._format_service_event("시작"))
             if self._automation_enabled:
                 self._last_hourly_notification_at = time.monotonic()
@@ -142,6 +150,9 @@ class TradingService:
             thread.join(timeout=5)
         if was_running:
             self._notify(self._format_service_event("종료"))
+        if not thread or not thread.is_alive():
+            with self._lock:
+                self._release_instance_lock()
 
     def _run(self) -> None:
         while not self._stop_event.is_set():
@@ -158,6 +169,20 @@ class TradingService:
             self._stop_event.wait(delay)
 
     def poll_once(self, *, evaluate: bool = True) -> MarketSnapshot:
+        with self._poll_lock:
+            temporary_instance_lock = False
+            with self._lock:
+                if self._instance_lock_file is None:
+                    self._acquire_instance_lock()
+                    temporary_instance_lock = True
+            try:
+                return self._poll_once(evaluate=evaluate)
+            finally:
+                if temporary_instance_lock:
+                    with self._lock:
+                        self._release_instance_lock()
+
+    def _poll_once(self, *, evaluate: bool) -> MarketSnapshot:
         symbol = self.settings.symbol
         try:
             binance_quote = self.binance.fetch_quote(symbol)
@@ -201,39 +226,79 @@ class TradingService:
             self._market = snapshot
             self._last_update = snapshot.timestamp.isoformat()
 
+        accounts_refreshed = True
         if self.private_api_enabled:
             self._clear_error("accounts")
-            self._refresh_accounts(symbol)
+            accounts_refreshed = self._refresh_accounts(symbol)
         else:
             self._record_error("accounts", "Private API keys are not configured")
 
         with self._lock:
-            self._reconcile_external_position(snapshot)
-            if evaluate:
-                self._evaluate_strategy(snapshot)
+            if self._trade_in_progress:
+                self._last_action = Action.HOLD
+            elif accounts_refreshed:
+                self._reconcile_external_position(snapshot)
+                if evaluate:
+                    self._evaluate_strategy(snapshot)
+            else:
+                self._last_action = Action.HOLD
             self._clear_error("system")
             self._maybe_send_hourly_status(snapshot)
         return snapshot
 
-    def _refresh_accounts(self, symbol: str) -> None:
+    def _acquire_instance_lock(self) -> None:
+        if self._instance_lock_file is not None:
+            return
+        lock_path = self.store.path.with_suffix(f"{self.store.path.suffix}.lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_file = lock_path.open("a+", encoding="utf-8")
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            lock_file.close()
+            raise ServiceError(
+                "Another KIMP bot instance is already using this position store"
+            ) from exc
+        lock_file.seek(0)
+        lock_file.truncate()
+        lock_file.write(str(os.getpid()))
+        lock_file.flush()
+        self._instance_lock_file = lock_file
+
+    def _release_instance_lock(self) -> None:
+        lock_file = self._instance_lock_file
+        if lock_file is None:
+            return
+        self._instance_lock_file = None
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        finally:
+            lock_file.close()
+
+    def _refresh_accounts(self, symbol: str) -> bool:
+        spot_refreshed = False
         try:
             spot = self.bithumb.fetch_account(symbol)
             with self._lock:
                 self._spot_account = spot
+                spot_refreshed = True
                 self._clear_error("bithumb_account")
         except Exception as exc:
             with self._lock:
                 self._spot_account = None
                 self._record_error("bithumb_account", exc)
+        futures_refreshed = False
         try:
             futures = self.binance.fetch_account(symbol)
             with self._lock:
                 self._futures_account = futures
+                futures_refreshed = True
                 self._clear_error("binance_account")
         except Exception as exc:
             with self._lock:
                 self._futures_account = None
                 self._record_error("binance_account", exc)
+        return spot_refreshed and futures_refreshed
 
     def _reconcile_external_position(self, snapshot: MarketSnapshot) -> None:
         if self._position.managed:
