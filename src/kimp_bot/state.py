@@ -25,6 +25,11 @@ class PositionState:
     entry_estimated: bool = False
     hedge_verified: bool = False
     foreign_quote_currency: str = "USDT"
+    balance_baseline_at: str | None = None
+    balance_baseline_bithumb_krw: float | None = None
+    balance_baseline_binance_usdt: float | None = None
+    balance_baseline_usd_krw: float | None = None
+    balance_baseline_total_krw: float | None = None
 
     @property
     def is_open(self) -> bool:
@@ -75,6 +80,22 @@ class PositionState:
         result["hedge_ratio"] = self.hedge_ratio
         return result
 
+    def set_balance_baseline(self, snapshot: AccountEquitySnapshot) -> None:
+        self.balance_baseline_at = snapshot.timestamp
+        self.balance_baseline_bithumb_krw = snapshot.bithumb_equity_krw
+        self.balance_baseline_binance_usdt = snapshot.binance_equity_usdt
+        self.balance_baseline_usd_krw = snapshot.usd_krw
+        self.balance_baseline_total_krw = snapshot.total_equity_krw
+
+
+@dataclass(frozen=True)
+class AccountEquitySnapshot:
+    timestamp: str
+    bithumb_equity_krw: float
+    binance_equity_usdt: float
+    usd_krw: float
+    total_equity_krw: float
+
 
 @dataclass(frozen=True)
 class TradeLog:
@@ -104,6 +125,19 @@ class TradeLog:
     net_pnl_krw: float
     return_pct: float
     entry_estimated: bool
+    balance_before_at: str | None = None
+    balance_after_at: str | None = None
+    balance_before_bithumb_krw: float | None = None
+    balance_after_bithumb_krw: float | None = None
+    balance_before_binance_usdt: float | None = None
+    balance_after_binance_usdt: float | None = None
+    balance_before_usd_krw: float | None = None
+    balance_after_usd_krw: float | None = None
+    balance_before_total_krw: float | None = None
+    balance_after_total_krw: float | None = None
+    actual_pnl_krw: float | None = None
+    roe_pct: float | None = None
+    pnl_source: str = "model_estimate"
 
 
 class TradeLogStore:

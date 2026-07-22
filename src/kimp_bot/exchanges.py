@@ -3,12 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 import time
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 import ccxt
+import requests
 
 from kimp_bot.bithumb_v2 import BithumbV2Error, BithumbV2PrivateClient
 from kimp_bot.core import Quote
+
+
+READ_RETRY_DELAYS = (0.25, 0.75)
+ReadResult = TypeVar("ReadResult")
 
 
 @dataclass(frozen=True)
@@ -93,6 +98,17 @@ def _find_average_buy_price(info: object, symbol: str) -> float | None:
     return None
 
 
+def _retry_read(operation: Callable[[], ReadResult]) -> ReadResult:
+    for attempt in range(len(READ_RETRY_DELAYS) + 1):
+        try:
+            return operation()
+        except (ccxt.NetworkError, requests.Timeout, requests.ConnectionError):
+            if attempt == len(READ_RETRY_DELAYS):
+                raise
+            time.sleep(READ_RETRY_DELAYS[attempt])
+    raise AssertionError("unreachable")
+
+
 class BithumbSpotClient:
     def __init__(self) -> None:
         api_key = os.getenv("BITHUMB_API_KEY", "")
@@ -117,12 +133,19 @@ class BithumbSpotClient:
         return f"{symbol.upper()}/KRW"
 
     def fetch_quote(self, symbol: str) -> Quote:
-        return _quote_from_ticker(self.exchange.fetch_ticker(self.market_symbol(symbol)))
+        ticker = _retry_read(
+            lambda: self.exchange.fetch_ticker(self.market_symbol(symbol))
+        )
+        return _quote_from_ticker(ticker)
 
     def fetch_usdt_krw_quote(self) -> Quote:
-        return _quote_from_ticker(self.exchange.fetch_ticker("USDT/KRW"))
+        ticker = _retry_read(lambda: self.exchange.fetch_ticker("USDT/KRW"))
+        return _quote_from_ticker(ticker)
 
     def fetch_account(self, symbol: str) -> SpotAccount:
+        return _retry_read(lambda: self._fetch_account_once(symbol))
+
+    def _fetch_account_once(self, symbol: str) -> SpotAccount:
         if self.private_v2 is not None:
             accounts = self.private_v2.fetch_accounts()
             by_currency = {str(item.get("currency") or "").upper(): item for item in accounts}
@@ -339,9 +362,15 @@ class BinanceFuturesClient:
         return f"{symbol.upper()}/USDT:USDT"
 
     def fetch_quote(self, symbol: str) -> Quote:
-        return _quote_from_ticker(self.exchange.fetch_ticker(self.market_symbol(symbol)))
+        ticker = _retry_read(
+            lambda: self.exchange.fetch_ticker(self.market_symbol(symbol))
+        )
+        return _quote_from_ticker(ticker)
 
     def fetch_account(self, symbol: str) -> FuturesAccount:
+        return _retry_read(lambda: self._fetch_account_once(symbol))
+
+    def _fetch_account_once(self, symbol: str) -> FuturesAccount:
         market = self.market_symbol(symbol)
         balance = self.exchange.fetch_balance()
         positions = self.exchange.fetch_positions()

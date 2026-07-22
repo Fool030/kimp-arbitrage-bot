@@ -3,13 +3,14 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import asdict, replace
 from datetime import date, datetime, timezone
+import fcntl
 from html import escape
 import os
 from pathlib import Path
 import re
 import threading
 import time
-from typing import Any
+from typing import Any, TextIO
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -33,7 +34,18 @@ from kimp_bot.exchanges import (
     private_api_keys_configured,
 )
 from kimp_bot.fx import UsdKrwFxClient
-from kimp_bot.state import PositionState, PositionStore, TradeLog, TradeLogStore
+from kimp_bot.performance import (
+    FredSp500Client,
+    benchmark_date_range,
+    build_performance_report,
+)
+from kimp_bot.state import (
+    AccountEquitySnapshot,
+    PositionState,
+    PositionStore,
+    TradeLog,
+    TradeLogStore,
+)
 from kimp_bot.telegram import NotificationSender, TelegramNotifier
 
 
@@ -58,6 +70,7 @@ class TradingService:
         config_path: str | Path | None = None,
         private_api_enabled: bool | None = None,
         notifier: NotificationSender | None = None,
+        benchmark: FredSp500Client | None = None,
     ) -> None:
         self.config = _validate(config)
         self.settings = self.config.trading
@@ -74,6 +87,7 @@ class TradingService:
             self.config.telegram.bot_token,
             self.config.telegram.chat_id,
         )
+        self.benchmark = benchmark or FredSp500Client()
         keys = private_api_keys_configured()
         self.private_api_enabled = (
             all(keys.values()) if private_api_enabled is None else private_api_enabled
@@ -81,6 +95,8 @@ class TradingService:
         self.keys_configured = keys
 
         self._lock = threading.RLock()
+        self._poll_lock = threading.Lock()
+        self._instance_lock_file: TextIO | None = None
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._market: MarketSnapshot | None = None
@@ -109,11 +125,16 @@ class TradingService:
         with self._lock:
             if self._thread and self._thread.is_alive():
                 return
-            self._stop_event.clear()
-            self._thread = threading.Thread(
-                target=self._run, name="kimp-market-poller", daemon=True
-            )
-            self._thread.start()
+            self._acquire_instance_lock()
+            try:
+                self._stop_event.clear()
+                self._thread = threading.Thread(
+                    target=self._run, name="kimp-market-poller", daemon=True
+                )
+                self._thread.start()
+            except Exception:
+                self._release_instance_lock()
+                raise
             self._notify(self._format_service_event("시작"))
             if self._automation_enabled:
                 self._last_hourly_notification_at = time.monotonic()
@@ -129,6 +150,9 @@ class TradingService:
             thread.join(timeout=5)
         if was_running:
             self._notify(self._format_service_event("종료"))
+        if not thread or not thread.is_alive():
+            with self._lock:
+                self._release_instance_lock()
 
     def _run(self) -> None:
         while not self._stop_event.is_set():
@@ -145,6 +169,20 @@ class TradingService:
             self._stop_event.wait(delay)
 
     def poll_once(self, *, evaluate: bool = True) -> MarketSnapshot:
+        with self._poll_lock:
+            temporary_instance_lock = False
+            with self._lock:
+                if self._instance_lock_file is None:
+                    self._acquire_instance_lock()
+                    temporary_instance_lock = True
+            try:
+                return self._poll_once(evaluate=evaluate)
+            finally:
+                if temporary_instance_lock:
+                    with self._lock:
+                        self._release_instance_lock()
+
+    def _poll_once(self, *, evaluate: bool) -> MarketSnapshot:
         symbol = self.settings.symbol
         try:
             binance_quote = self.binance.fetch_quote(symbol)
@@ -188,39 +226,79 @@ class TradingService:
             self._market = snapshot
             self._last_update = snapshot.timestamp.isoformat()
 
+        accounts_refreshed = True
         if self.private_api_enabled:
             self._clear_error("accounts")
-            self._refresh_accounts(symbol)
+            accounts_refreshed = self._refresh_accounts(symbol)
         else:
             self._record_error("accounts", "Private API keys are not configured")
 
         with self._lock:
-            self._reconcile_external_position(snapshot)
-            if evaluate:
-                self._evaluate_strategy(snapshot)
+            if self._trade_in_progress:
+                self._last_action = Action.HOLD
+            elif accounts_refreshed:
+                self._reconcile_external_position(snapshot)
+                if evaluate:
+                    self._evaluate_strategy(snapshot)
+            else:
+                self._last_action = Action.HOLD
             self._clear_error("system")
             self._maybe_send_hourly_status(snapshot)
         return snapshot
 
-    def _refresh_accounts(self, symbol: str) -> None:
+    def _acquire_instance_lock(self) -> None:
+        if self._instance_lock_file is not None:
+            return
+        lock_path = self.store.path.with_suffix(f"{self.store.path.suffix}.lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_file = lock_path.open("a+", encoding="utf-8")
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            lock_file.close()
+            raise ServiceError(
+                "Another KIMP bot instance is already using this position store"
+            ) from exc
+        lock_file.seek(0)
+        lock_file.truncate()
+        lock_file.write(str(os.getpid()))
+        lock_file.flush()
+        self._instance_lock_file = lock_file
+
+    def _release_instance_lock(self) -> None:
+        lock_file = self._instance_lock_file
+        if lock_file is None:
+            return
+        self._instance_lock_file = None
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        finally:
+            lock_file.close()
+
+    def _refresh_accounts(self, symbol: str) -> bool:
+        spot_refreshed = False
         try:
             spot = self.bithumb.fetch_account(symbol)
             with self._lock:
                 self._spot_account = spot
+                spot_refreshed = True
                 self._clear_error("bithumb_account")
         except Exception as exc:
             with self._lock:
                 self._spot_account = None
                 self._record_error("bithumb_account", exc)
+        futures_refreshed = False
         try:
             futures = self.binance.fetch_account(symbol)
             with self._lock:
                 self._futures_account = futures
+                futures_refreshed = True
                 self._clear_error("binance_account")
         except Exception as exc:
             with self._lock:
                 self._futures_account = None
                 self._record_error("binance_account", exc)
+        return spot_refreshed and futures_refreshed
 
     def _reconcile_external_position(self, snapshot: MarketSnapshot) -> None:
         if self._position.managed:
@@ -476,6 +554,11 @@ class TradingService:
                 raise
             self._trade_in_progress = True
         try:
+            balance_before = (
+                self._capture_account_equity(snapshot) if self.config.trading.live_trading else None
+            )
+            if balance_before is not None and balance_before.total_equity_krw <= 0:
+                raise ServiceError("Total account equity must be positive before a live trade")
             result = self.executor.open_hedged_position(
                 snapshot,
                 settings,
@@ -493,6 +576,8 @@ class TradingService:
                 entry_estimated=result.entry_estimated,
                 hedge_verified=True,
             )
+            if balance_before is not None:
+                position.set_balance_baseline(balance_before)
             with self._lock:
                 self._position = position
                 self.store.save(position)
@@ -532,12 +617,31 @@ class TradingService:
             self._trade_in_progress = True
         try:
             result = self.executor.close_hedged_position(snapshot, size)
+            balance_after = None
+            if result.live:
+                try:
+                    balance_after = self._capture_account_equity(snapshot)
+                    self._clear_error("balance_snapshot")
+                except Exception as exc:
+                    self._record_error("balance_snapshot", exc)
+                    self._add_activity(
+                        "Balance snapshot",
+                        f"Post-trade capture failed: {self._safe_error(exc)}",
+                    )
             with self._lock:
-                trade_log = self._build_trade_log(snapshot, result, position_before, reason)
+                trade_log = self._build_trade_log(
+                    snapshot,
+                    result,
+                    position_before,
+                    reason,
+                    balance_after=balance_after,
+                )
                 if result.residual_size > 0:
                     self._position.size = result.residual_size
                     self._position.spot_size = result.residual_size
                     self._position.short_size = result.residual_size
+                    if balance_after is not None:
+                        self._position.set_balance_baseline(balance_after)
                     self.store.save(self._position)
                 else:
                     self._position.close()
@@ -557,6 +661,7 @@ class TradingService:
                         result,
                         position_before,
                         reason,
+                        trade_log,
                     )
                 )
         except Exception as exc:
@@ -639,6 +744,39 @@ class TradingService:
         with self._lock:
             return [asdict(item) for item in self.trade_log_store.load(limit=limit)]
 
+    def get_performance(self, limit: int = 500) -> dict[str, Any]:
+        with self._lock:
+            trades = self.trade_log_store.load(limit=limit)
+        date_range = benchmark_date_range(trades)
+        closes = None
+        benchmark_error = None
+        if date_range is not None:
+            try:
+                closes = self.benchmark.fetch_closes(*date_range)
+            except Exception as exc:
+                benchmark_error = self._safe_error(exc)
+        return build_performance_report(
+            trades,
+            benchmark_closes=closes,
+            benchmark_error=benchmark_error,
+        )
+
+    def _capture_account_equity(self, snapshot: MarketSnapshot) -> AccountEquitySnapshot:
+        spot = self.bithumb.fetch_account(snapshot.symbol)
+        futures = self.binance.fetch_account(snapshot.symbol)
+        with self._lock:
+            self._spot_account = spot
+            self._futures_account = futures
+        bithumb_equity_krw = spot.krw_total + spot.asset_total * snapshot.bithumb.bid
+        total_equity_krw = bithumb_equity_krw + futures.usdt_total * snapshot.usd_krw.last
+        return AccountEquitySnapshot(
+            timestamp=datetime.now(timezone.utc).isoformat(),
+            bithumb_equity_krw=bithumb_equity_krw,
+            binance_equity_usdt=futures.usdt_total,
+            usd_krw=snapshot.usd_krw.last,
+            total_equity_krw=total_equity_krw,
+        )
+
     def _market_dict(self, market: MarketSnapshot | None) -> dict[str, Any] | None:
         if not market:
             return None
@@ -694,6 +832,8 @@ class TradingService:
         result: CloseExecution,
         position: PositionState,
         reason: str,
+        *,
+        balance_after: AccountEquitySnapshot | None = None,
     ) -> TradeLog:
         closed_at = datetime.now(timezone.utc).isoformat()
         bithumb_price = result.bithumb_fill_price or snapshot.bithumb.bid
@@ -723,6 +863,12 @@ class TradingService:
         entry_kimp = position.entry_kimp_pct
         if entry_kimp is None:
             entry_kimp = calculate_kimp_pct(entry_bithumb, entry_binance, entry_fx)
+        actual_pnl = None
+        roe_pct = None
+        if position.balance_baseline_total_krw is not None and balance_after is not None:
+            actual_pnl = balance_after.total_equity_krw - position.balance_baseline_total_krw
+            if position.balance_baseline_total_krw > 0:
+                roe_pct = actual_pnl / position.balance_baseline_total_krw * 100
         return TradeLog(
             id=uuid4().hex,
             symbol=snapshot.symbol,
@@ -754,6 +900,21 @@ class TradingService:
             net_pnl_krw=pnl.net_pnl_krw,
             return_pct=(pnl.net_pnl_krw / capital_krw * 100 if capital_krw else 0.0),
             entry_estimated=position.entry_estimated,
+            balance_before_at=position.balance_baseline_at,
+            balance_after_at=balance_after.timestamp if balance_after else None,
+            balance_before_bithumb_krw=position.balance_baseline_bithumb_krw,
+            balance_after_bithumb_krw=(balance_after.bithumb_equity_krw if balance_after else None),
+            balance_before_binance_usdt=position.balance_baseline_binance_usdt,
+            balance_after_binance_usdt=(
+                balance_after.binance_equity_usdt if balance_after else None
+            ),
+            balance_before_usd_krw=position.balance_baseline_usd_krw,
+            balance_after_usd_krw=balance_after.usd_krw if balance_after else None,
+            balance_before_total_krw=position.balance_baseline_total_krw,
+            balance_after_total_krw=(balance_after.total_equity_krw if balance_after else None),
+            actual_pnl_krw=actual_pnl,
+            roe_pct=roe_pct,
+            pnl_source=("account_balance" if actual_pnl is not None else "model_estimate"),
         )
 
     def _set_automation_state(self, enabled: bool, reason: str) -> None:
@@ -937,6 +1098,7 @@ class TradingService:
         result: CloseExecution,
         position: PositionState,
         reason: str,
+        trade_log: TradeLog,
     ) -> str:
         bithumb_price = result.bithumb_fill_price or snapshot.bithumb.bid
         binance_price = result.binance_fill_price or snapshot.binance.ask
@@ -985,6 +1147,15 @@ class TradingService:
             f"예상 수수료  {pnl.estimated_fees_krw:,.0f} KRW",
             f"예상 순손익  {pnl.net_pnl_krw:+,.0f} KRW",
         )
+        actual_block = ""
+        if trade_log.actual_pnl_krw is not None and trade_log.roe_pct is not None:
+            actual_block = (
+                "💳 <b>실제 계좌 잔고 기준</b>\n"
+                f"{self._html_line('거래 전 총 평가잔고', f'{trade_log.balance_before_total_krw:,.0f} KRW')}\n"
+                f"{self._html_line('거래 후 총 평가잔고', f'{trade_log.balance_after_total_krw:,.0f} KRW')}\n"
+                f"{self._html_line('실제 수익', f'{trade_log.actual_pnl_krw:+,.0f} KRW')}\n"
+                f"{self._html_line('ROE', f'{trade_log.roe_pct:+.4f}%')}\n\n"
+            )
         return (
             "🏁 <b>KIMP hedge 청산</b>\n"
             f"<code>{'LIVE' if result.live else 'SIMULATION'} · "
@@ -998,6 +1169,7 @@ class TradingService:
             "💱 <b>청산 체결가</b>\n"
             f"{self._html_line('Bithumb 매도 체결가', f'{bithumb_price:,.4f} KRW')}\n"
             f"{self._html_line('Binance 숏 청산가', f'{binance_price:,.6f} USDT')}\n\n"
+            f"{actual_block}"
             "💰 <b>예상 손익</b>\n"
             f"{pnl_block}\n\n"
             f"🕒 <code>{self._now_text()}</code>"
