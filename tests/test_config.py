@@ -18,6 +18,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config.trading.entry_kimp_below_pct, 0.0)
         self.assertEqual(config.trading.exit_kimp_above_pct, 1.5)
         self.assertEqual(config.trading.leverage, 2)
+        self.assertEqual(config.trading.estimated_fee_bps_per_leg, 4.0)
         self.assertLessEqual(
             config.trading.order_amount_krw,
             config.risk.max_experiment_krw,

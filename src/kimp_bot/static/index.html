@@ -570,7 +570,7 @@
               <svg id="performanceRoeChart" class="performance-chart" viewBox="0 0 640 285" role="img" aria-label="No performance return data yet"></svg>
             </article>
             <article class="panel">
-              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Cumulative profit</div><div class="panel-subtitle">Actual KRW balance change versus the same starting balance in the index</div></div><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
+              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Cumulative profit</div><div id="performanceProfitChartSubtitle" class="panel-subtitle">Actual KRW profit by day</div></div><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
               <svg id="performanceProfitChart" class="performance-chart" viewBox="0 0 640 285" role="img" aria-label="No performance profit data yet"></svg>
             </article>
           </section>
@@ -1129,6 +1129,7 @@
       const result = invalidRange ? {series: [], tradeCount: 0, periodCount: 0} : buildPerformanceChartSeries(performanceReport.series || [], granularity, start, end);
       const intervalLabels = {day: 'day', week: 'week (Monday start)', month: 'month'};
       set('performanceRoeChartSubtitle', `Time-weighted return by ${intervalLabels[granularity]}; selected range rebased to zero`);
+      set('performanceProfitChartSubtitle', `Actual KRW profit by ${intervalLabels[granularity]}; selected range rebased to zero`);
       const emptyMessage = invalidRange ? 'The start date must not be after the end date.' : 'No balance-backed trades in the selected range.';
       renderLineChart('performanceRoeChart', result.series, 'cumulative_roe_pct', 'benchmark_cumulative_roe_pct', value => pct(value), (value, step) => {
         const digits = Math.abs(step) >= 1 ? 1 : Math.min(Math.max(Math.ceil(-Math.log10(Math.abs(step))), 1), 6);
