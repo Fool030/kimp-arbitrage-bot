@@ -1,11 +1,15 @@
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from kimp_bot.performance import BenchmarkClose, FredSp500Client, build_performance_report
+from kimp_bot.performance import (
+    BenchmarkClose,
+    YahooSp500Client,
+    build_performance_report,
+)
 from kimp_bot.state import TradeLog
 
 
@@ -112,6 +116,32 @@ class PerformanceReportTests(unittest.TestCase):
         self.assertTrue(report["benchmark"]["available"])
         self.assertAlmostEqual(report["series"][-1]["benchmark_cumulative_roe_pct"], 3.02)
 
+    def test_uses_intraday_sp500_levels_for_a_trade_within_one_calendar_day(self) -> None:
+        trade = actual_trade(
+            "intraday",
+            before_at="2026-07-21T13:35:00+00:00",
+            after_at="2026-07-21T14:05:00+00:00",
+            before_total_krw=100_000_000,
+            actual_pnl_krw=1_000_000,
+        )
+        closes = [
+            BenchmarkClose(
+                date(2026, 7, 21),
+                100.0,
+                at=datetime(2026, 7, 21, 13, 30, tzinfo=timezone.utc),
+            ),
+            BenchmarkClose(
+                date(2026, 7, 21),
+                101.0,
+                at=datetime(2026, 7, 21, 14, 0, tzinfo=timezone.utc),
+            ),
+        ]
+
+        report = build_performance_report([trade], benchmark_closes=closes)
+
+        self.assertAlmostEqual(report["summary"]["benchmark_roe_pct"], 1.0)
+        self.assertAlmostEqual(report["summary"]["benchmark_profit_krw"], 1_000_000)
+
     def test_excludes_legacy_estimates_without_actual_balance_snapshots(self) -> None:
         legacy = actual_trade(
             "legacy",
@@ -137,27 +167,57 @@ class PerformanceReportTests(unittest.TestCase):
         self.assertEqual(report["summary"]["excluded_trade_count"], 1)
         self.assertEqual(report["series"], [])
 
-    def test_fred_client_parses_daily_closes_and_skips_missing_observations(self) -> None:
-        class Response:
-            text = "observation_date,SP500\n2026-07-01,100.5\n2026-07-02,.\n"
+    def test_yahoo_client_parses_timestamped_closes_and_skips_missing_values(self) -> None:
+        first_at = datetime(2026, 7, 21, 13, 30, tzinfo=timezone.utc)
+        second_at = datetime(2026, 7, 21, 13, 35, tzinfo=timezone.utc)
+        live_at = datetime(2026, 7, 21, 15, 37, 12, tzinfo=timezone.utc)
 
+        class Response:
             def raise_for_status(self) -> None:
                 pass
 
+            def json(self) -> dict:
+                return {
+                    "chart": {
+                        "error": None,
+                        "result": [
+                            {
+                                "meta": {"symbol": "^GSPC"},
+                                "timestamp": [
+                                    int(first_at.timestamp()),
+                                    int(second_at.timestamp()),
+                                    int(live_at.timestamp()),
+                                ],
+                                "indicators": {"quote": [{"close": [6300.5, None, 6301.0]}]},
+                            }
+                        ],
+                    }
+                }
+
         class Session:
-            def get(self, url, *, params, timeout):
-                self.request = (url, params, timeout)
+            def get(self, url, **kwargs):
+                self.request = (url, kwargs)
                 return Response()
 
         session = Session()
-        client = FredSp500Client(session=session)
+        client = YahooSp500Client(session=session)
 
-        closes = client.fetch_closes(date(2026, 7, 1), date(2026, 7, 2))
+        closes = client.fetch_closes()
 
-        self.assertEqual(closes, [BenchmarkClose(date(2026, 7, 1), 100.5)])
-        self.assertEqual(session.request[1]["id"], "SP500")
-        self.assertEqual(session.request[1]["cosd"], "2026-07-01")
-        self.assertEqual(session.request[1]["coed"], "2026-07-02")
+        close_at = first_at.replace(hour=14)
+        self.assertEqual(
+            closes,
+            [
+                BenchmarkClose(date(2026, 7, 21), 6300.5, at=close_at),
+                BenchmarkClose(date(2026, 7, 21), 6301.0, at=live_at),
+            ],
+        )
+        self.assertEqual(closes[0].at, close_at)
+        self.assertEqual(closes[1].at, live_at)
+        self.assertEqual(session.request[1]["params"]["range"], "2y")
+        self.assertEqual(session.request[1]["params"]["interval"], "1h")
+        self.assertNotIn("period1", session.request[1]["params"])
+        self.assertNotIn("period2", session.request[1]["params"])
 
 
 if __name__ == "__main__":

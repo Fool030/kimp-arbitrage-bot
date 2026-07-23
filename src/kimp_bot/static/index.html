@@ -1216,7 +1216,7 @@
       const method = $('performanceMethod'); method.replaceChildren();
       method.append(document.createTextNode('ROE compounds each trade’s actual balance change over its own starting total equity, so later cash deposits or withdrawals do not rebase history. '));
       if (benchmark.source_url) {
-        const link = document.createElement('a'); link.href = benchmark.source_url; link.target = '_blank'; link.rel = 'noreferrer'; link.textContent = `${benchmark.source} daily close`;
+        const link = document.createElement('a'); link.href = benchmark.source_url; link.target = '_blank'; link.rel = 'noreferrer'; link.textContent = `${benchmark.source} ${String(benchmark.frequency || 'index close').toLowerCase()}`;
         method.append(link, document.createTextNode(' is a price-index comparison excluding dividends and currency conversion.'));
       }
       if (benchmark.error) method.append(document.createTextNode(` Benchmark unavailable: ${benchmark.error}`));

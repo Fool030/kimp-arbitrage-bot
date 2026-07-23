@@ -35,9 +35,9 @@ from kimp_bot.exchanges import (
 )
 from kimp_bot.fx import UsdKrwFxClient
 from kimp_bot.performance import (
-    FredSp500Client,
-    benchmark_date_range,
+    YahooSp500Client,
     build_performance_report,
+    has_actual_trades,
 )
 from kimp_bot.risk import (
     FUTURES_MARGIN_BUFFER_RATE,
@@ -76,7 +76,7 @@ class TradingService:
         config_path: str | Path | None = None,
         private_api_enabled: bool | None = None,
         notifier: NotificationSender | None = None,
-        benchmark: FredSp500Client | None = None,
+        benchmark: YahooSp500Client | None = None,
     ) -> None:
         self.config = _validate(config)
         self.settings = self.config.trading
@@ -93,7 +93,7 @@ class TradingService:
             self.config.telegram.bot_token,
             self.config.telegram.chat_id,
         )
-        self.benchmark = benchmark or FredSp500Client()
+        self.benchmark = benchmark or YahooSp500Client()
         keys = private_api_keys_configured()
         self.private_api_enabled = (
             all(keys.values()) if private_api_enabled is None else private_api_enabled
@@ -877,12 +877,11 @@ class TradingService:
     def get_performance(self, limit: int = 500) -> dict[str, Any]:
         with self._lock:
             trades = self.trade_log_store.load(limit=limit)
-        date_range = benchmark_date_range(trades)
         closes = None
         benchmark_error = None
-        if date_range is not None:
+        if has_actual_trades(trades):
             try:
-                closes = self.benchmark.fetch_closes(*date_range)
+                closes = self.benchmark.fetch_closes()
             except Exception as exc:
                 benchmark_error = self._safe_error(exc)
         return build_performance_report(
