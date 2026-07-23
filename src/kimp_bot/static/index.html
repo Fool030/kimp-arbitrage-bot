@@ -218,7 +218,7 @@
     .fx-attribution a { color: inherit; }
     .market-grid { display: grid; grid-template-columns: 1.12fr .88fr; align-items: start; gap: 13px; }
     .portfolio-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(300px, .82fr); align-items: stretch; gap: 13px; }
-    .market-route, .liquidity-panel { grid-column: 1 / -1; }
+    .market-route, .market-fx-panel, .pnl-attribution-panel, .liquidity-panel { grid-column: 1 / -1; }
     .panel-head.compact { margin-bottom: 17px; }
     .panel-title-group { display: grid; gap: 5px; }
     .panel-subtitle { color: var(--muted); font-size: 11px; line-height: 1.45; }
@@ -356,7 +356,7 @@
       .hero-side { min-height: 235px; }
       .summary-grid, .metrics, .section-grid, .market-grid, .portfolio-grid, aside { grid-template-columns: 1fr; }
       .view-tabs { width: 100%; border-radius: 4px; }
-      .market-route, .liquidity-panel { grid-column: auto; }
+      .market-route, .market-fx-panel, .pnl-attribution-panel, .liquidity-panel { grid-column: auto; }
       .panel-head { align-items: flex-start; gap: 12px; }
       .panel-head:has(.segmented-control) { flex-direction: column; }
       .route-summary { align-items: flex-start; flex-direction: column; }
@@ -445,7 +445,7 @@
         </section>
 
         <section id="marketsView" class="view-panel" role="tabpanel" aria-labelledby="marketsTab" data-view-panel="markets" hidden>
-          <div class="view-heading"><h1>Market detail</h1><p>Compare both executable legs on one KRW scale, then inspect what is driving the marked profit.</p></div>
+          <div class="view-heading"><h1>Market detail</h1><p>Compare both executable legs on one KRW scale and inspect the current FX basis.</p></div>
           <section class="market-grid">
             <article class="panel market-route">
               <div class="panel-head compact">
@@ -471,20 +471,7 @@
               </div>
             </article>
 
-            <article class="panel">
-              <div class="panel-head compact">
-                <div class="panel-title-group"><div class="panel-title">Profit attribution</div><div class="panel-subtitle">Select a view, then a bar for context</div></div>
-                <div class="segmented-control" aria-label="Profit attribution view">
-                  <button class="segmented-button" type="button" data-pnl-view="drivers" aria-pressed="true">Drivers</button>
-                  <button class="segmented-button" type="button" data-pnl-view="legs" aria-pressed="false">Trading legs</button>
-                </div>
-              </div>
-              <div class="pnl-total"><span>Net after fees</span><strong id="marketNetPnl">₩0</strong></div>
-              <div id="pnlChart" class="pnl-chart" role="group" aria-label="Profit and loss attribution"></div>
-              <p id="pnlDetail" class="pnl-detail">No verified hedge is available for attribution.</p>
-            </article>
-
-            <article class="panel">
+            <article class="panel market-fx-panel">
               <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">FX basis</div><div id="fxSpread" class="panel-subtitle">Loading FX source</div></div><div class="panel-meta">Reference only</div></div>
               <div class="fx-plot">
                 <div id="fxTrack" class="fx-track" role="img" aria-label="USD KRW and USDT KRW comparison">
@@ -501,7 +488,7 @@
         </section>
 
         <section id="portfolioView" class="view-panel" role="tabpanel" aria-labelledby="portfolioTab" data-view-panel="portfolio" hidden>
-          <div class="view-heading"><h1>Portfolio &amp; risk</h1><p>Position health, hard limits, and spendable balances.</p></div>
+          <div class="view-heading"><h1>Portfolio &amp; risk</h1><p>Position health, marked profit drivers, hard limits, and spendable balances.</p></div>
           <section class="portfolio-grid">
             <article class="panel">
               <div class="panel-head compact"><div class="panel-title">Hedge position</div><div class="panel-statuses"><div id="positionRiskStatus" class="panel-meta">Flat</div><div id="hedgeStateBadge" class="position-badge">Ready</div></div></div>
@@ -525,6 +512,19 @@
                 <div class="risk-meter"><div class="risk-meter-head"><span>Daily entries</span><strong id="dailyEntries">—</strong></div><div id="entryMeter" class="meter-track" role="progressbar" aria-label="Daily entries used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
                 <div class="risk-meter"><div class="risk-meter-head"><span>Leverage · 2× max</span><strong id="riskLeverage">—</strong></div><div id="leverageMeter" class="meter-track" role="progressbar" aria-label="Maximum leverage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
               </div>
+            </article>
+
+            <article class="panel pnl-attribution-panel">
+              <div class="panel-head compact">
+                <div class="panel-title-group"><div class="panel-title">Position P&amp;L attribution</div><div class="panel-subtitle">Break down the marked result by driver or trading leg</div></div>
+                <div class="segmented-control" aria-label="Position profit attribution view">
+                  <button class="segmented-button" type="button" data-pnl-view="drivers" aria-pressed="true">Drivers</button>
+                  <button class="segmented-button" type="button" data-pnl-view="legs" aria-pressed="false">Trading legs</button>
+                </div>
+              </div>
+              <div class="pnl-total"><span>Net after fees</span><strong id="marketNetPnl">₩0</strong></div>
+              <div id="pnlChart" class="pnl-chart" role="group" aria-label="Position profit and loss attribution"></div>
+              <p id="pnlDetail" class="pnl-detail">No verified hedge is available for attribution.</p>
             </article>
 
             <article class="panel liquidity-panel">
