@@ -25,7 +25,7 @@ class TradingConfig:
     leverage: int = 2
     max_slippage_bps: int = 40
     order_fill_timeout_seconds: int = 8
-    estimated_fee_bps_per_leg: float = 10.0
+    estimated_fee_bps_per_leg: float = 4.0
     auto_trade: bool = False
     live_trading: bool = False
 

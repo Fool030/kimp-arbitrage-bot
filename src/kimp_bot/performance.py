@@ -130,8 +130,18 @@ def build_performance_report(
         end_at = _timestamp(trade.balance_after_at or trade.closed_at)
         start_close = _latest_close(closes, close_times, start_at)
         end_close = _latest_close(closes, close_times, end_at)
-        if start_close is not None and end_close is not None and start_close.value > 0:
-            benchmark_period_roe = (end_close.value / start_close.value - 1) * 100
+        start_fx = trade.balance_before_usd_krw or trade.entry_usd_krw
+        end_fx = trade.balance_after_usd_krw or trade.exit_usd_krw
+        if (
+            start_close is not None
+            and end_close is not None
+            and start_close.value > 0
+            and start_fx > 0
+            and end_fx > 0
+        ):
+            benchmark_period_roe = (
+                (end_close.value * end_fx) / (start_close.value * start_fx) - 1
+            ) * 100
             benchmark_period_profit = before_total * benchmark_period_roe / 100
             benchmark_factor *= 1 + benchmark_period_roe / 100
             benchmark_profit += benchmark_period_profit
@@ -224,6 +234,7 @@ def _benchmark_metadata(
         "source_url": YahooSp500Client.SERIES_URL,
         "frequency": "Hourly close",
         "includes_dividends": False,
+        "includes_currency_conversion": True,
         "available": available,
         "complete": complete,
         "matched_trade_count": matched_trades,
