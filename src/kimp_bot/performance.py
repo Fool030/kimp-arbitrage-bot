@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-import csv
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta
-from io import StringIO
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Sequence
 
 import requests
@@ -16,49 +14,55 @@ from kimp_bot.state import TradeLog
 class BenchmarkClose:
     day: date
     value: float
+    at: datetime | None = field(default=None, compare=False)
 
 
-class FredSp500Client:
-    """Fetch daily S&P 500 closing levels without requiring an API key."""
+class YahooSp500Client:
+    """Fetch timestamped S&P 500 levels without requiring an API key."""
 
-    DATA_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
-    SERIES_URL = "https://fred.stlouisfed.org/series/SP500"
+    DATA_URL = "https://query1.finance.yahoo.com/v8/finance/chart/%5EGSPC"
+    SERIES_URL = "https://finance.yahoo.com/quote/%5EGSPC/"
+    RANGE = "2y"
+    INTERVAL = "1h"
 
     def __init__(self, session: requests.Session | None = None) -> None:
         self.session = session or requests.Session()
 
-    def fetch_closes(self, start: date, end: date) -> list[BenchmarkClose]:
+    def fetch_closes(self) -> list[BenchmarkClose]:
         response = self.session.get(
             self.DATA_URL,
-            params={"id": "SP500", "cosd": start.isoformat(), "coed": end.isoformat()},
+            params={
+                "range": self.RANGE,
+                "interval": self.INTERVAL,
+                "includePrePost": "false",
+                "events": "history",
+            },
+            headers={"User-Agent": "Mozilla/5.0 parallax-dashboard/0.2"},
             timeout=10,
         )
         response.raise_for_status()
-        reader = csv.DictReader(StringIO(response.text))
-        if not reader.fieldnames or "SP500" not in reader.fieldnames:
-            raise ValueError("FRED S&P 500 response is missing the expected columns")
-        date_column = reader.fieldnames[0]
+        chart = response.json()["chart"]
+        if chart.get("error"):
+            error = chart["error"]
+            raise ValueError(error.get("description") or error.get("code") or "Yahoo error")
+        result = chart["result"][0]
+        if result.get("meta", {}).get("symbol") != "^GSPC":
+            raise ValueError("Yahoo S&P 500 response has an unexpected symbol")
+        timestamps = result.get("timestamp") or []
+        values = result["indicators"]["quote"][0]["close"]
         closes: list[BenchmarkClose] = []
-        for row in reader:
-            raw_value = row.get("SP500")
-            if not raw_value or raw_value == ".":
+        for raw_timestamp, raw_value in zip(timestamps, values, strict=False):
+            if raw_value is None:
                 continue
-            closes.append(
-                BenchmarkClose(
-                    day=date.fromisoformat(str(row[date_column])),
-                    value=float(raw_value),
-                )
-            )
-        return sorted(closes)
+            at = datetime.fromtimestamp(int(raw_timestamp), tz=timezone.utc)
+            if at.second == 0 and at.microsecond == 0:
+                at += timedelta(hours=1)
+            closes.append(BenchmarkClose(day=at.date(), value=float(raw_value), at=at))
+        return sorted(closes, key=_close_timestamp)
 
 
-def benchmark_date_range(trades: Sequence[TradeLog]) -> tuple[date, date] | None:
-    eligible = [trade for trade in trades if _is_actual_trade(trade)]
-    if not eligible:
-        return None
-    starts = [_timestamp(trade.balance_before_at or trade.opened_at).date() for trade in eligible]
-    ends = [_timestamp(trade.balance_after_at or trade.closed_at).date() for trade in eligible]
-    return min(starts) - timedelta(days=7), max(ends)
+def has_actual_trades(trades: Sequence[TradeLog]) -> bool:
+    return any(_is_actual_trade(trade) for trade in trades)
 
 
 def build_performance_report(
@@ -89,8 +93,8 @@ def build_performance_report(
             "benchmark": _benchmark_metadata(False, False, 0, benchmark_error),
         }
 
-    closes = sorted(benchmark_closes or [])
-    close_days = [item.day for item in closes]
+    closes = sorted(benchmark_closes or [], key=_close_timestamp)
+    close_times = [_close_timestamp(item) for item in closes]
     actual_factor = 1.0
     actual_profit = 0.0
     benchmark_factor = 1.0
@@ -122,10 +126,10 @@ def build_performance_report(
         actual_profit += trade_profit
         actual_factor *= 1 + trade_roe / 100
 
-        start_day = _timestamp(trade.balance_before_at or trade.opened_at).date()
-        end_day = _timestamp(trade.balance_after_at or trade.closed_at).date()
-        start_close = _latest_close(closes, close_days, start_day)
-        end_close = _latest_close(closes, close_days, end_day)
+        start_at = _timestamp(trade.balance_before_at or trade.opened_at)
+        end_at = _timestamp(trade.balance_after_at or trade.closed_at)
+        start_close = _latest_close(closes, close_times, start_at)
+        end_close = _latest_close(closes, close_times, end_at)
         if start_close is not None and end_close is not None and start_close.value > 0:
             benchmark_period_roe = (end_close.value / start_close.value - 1) * 100
             benchmark_period_profit = before_total * benchmark_period_roe / 100
@@ -193,13 +197,20 @@ def _is_actual_trade(trade: TradeLog) -> bool:
 
 
 def _timestamp(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+
+def _close_timestamp(close: BenchmarkClose) -> datetime:
+    if close.at is not None:
+        return close.at if close.at.tzinfo is not None else close.at.replace(tzinfo=timezone.utc)
+    return datetime.combine(close.day, time.min, tzinfo=timezone.utc)
 
 
 def _latest_close(
-    closes: Sequence[BenchmarkClose], close_days: Sequence[date], wanted: date
+    closes: Sequence[BenchmarkClose], close_times: Sequence[datetime], wanted: datetime
 ) -> BenchmarkClose | None:
-    index = bisect_right(close_days, wanted) - 1
+    index = bisect_right(close_times, wanted) - 1
     return closes[index] if index >= 0 else None
 
 
@@ -208,10 +219,10 @@ def _benchmark_metadata(
 ) -> dict:
     return {
         "symbol": "S&P 500",
-        "series": "SP500",
-        "source": "Federal Reserve Bank of St. Louis (FRED)",
-        "source_url": FredSp500Client.SERIES_URL,
-        "frequency": "Daily close",
+        "series": "^GSPC",
+        "source": "Yahoo Finance",
+        "source_url": YahooSp500Client.SERIES_URL,
+        "frequency": "Hourly close",
         "includes_dividends": False,
         "available": available,
         "complete": complete,

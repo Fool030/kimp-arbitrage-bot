@@ -14,7 +14,7 @@ from typing import Any, TextIO
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from kimp_bot.config import AppConfig, _validate, save_config_changes
+from kimp_bot.config import AppConfig, TradingConfig, _validate, save_config_changes
 from kimp_bot.core import (
     Action,
     MarketSnapshot,
@@ -35,9 +35,15 @@ from kimp_bot.exchanges import (
 )
 from kimp_bot.fx import UsdKrwFxClient
 from kimp_bot.performance import (
-    FredSp500Client,
-    benchmark_date_range,
+    YahooSp500Client,
     build_performance_report,
+    has_actual_trades,
+)
+from kimp_bot.risk import (
+    FUTURES_MARGIN_BUFFER_RATE,
+    ROUND_TRIP_FEE_SIDES,
+    SPOT_ORDER_BUFFER_RATE,
+    OpenOrderPlan,
 )
 from kimp_bot.state import (
     AccountEquitySnapshot,
@@ -70,7 +76,7 @@ class TradingService:
         config_path: str | Path | None = None,
         private_api_enabled: bool | None = None,
         notifier: NotificationSender | None = None,
-        benchmark: FredSp500Client | None = None,
+        benchmark: YahooSp500Client | None = None,
     ) -> None:
         self.config = _validate(config)
         self.settings = self.config.trading
@@ -87,7 +93,7 @@ class TradingService:
             self.config.telegram.bot_token,
             self.config.telegram.chat_id,
         )
-        self.benchmark = benchmark or FredSp500Client()
+        self.benchmark = benchmark or YahooSp500Client()
         keys = private_api_keys_configured()
         self.private_api_enabled = (
             all(keys.values()) if private_api_enabled is None else private_api_enabled
@@ -108,6 +114,9 @@ class TradingService:
         self._automation_enabled = self.settings.auto_trade
         self._last_hourly_notification_at = time.monotonic() if self._automation_enabled else None
         self._session_armed = False
+        self._maximum_cap_armed = False
+        self._maximum_hedge_notional_krw: float | None = None
+        self._maximum_cap_limiting_venue: str | None = None
         self._trade_in_progress = False
         self._last_update: str | None = None
         self._last_action = Action.HOLD
@@ -441,6 +450,9 @@ class TradingService:
             if phrase != arm_phrase:
                 raise ServiceError(f'Type exactly "{arm_phrase}" to arm this session')
             self._session_armed = True
+            self._maximum_cap_armed = False
+            self._maximum_hedge_notional_krw = None
+            self._maximum_cap_limiting_venue = None
             self._add_activity("Live session", "Order placement armed for this process only")
             self._notify(
                 "🔐 <b>라이브 세션 무장</b>\n"
@@ -449,9 +461,80 @@ class TradingService:
                 "이 프로세스에서 실제 주문이 허용되었습니다."
             )
 
+    def arm_max_session(self, phrase: str) -> None:
+        with self._lock:
+            if not self.config.trading.live_trading:
+                raise ServiceError(
+                    "Live mode is disabled. Enable it in both settings.yaml and .env, then restart."
+                )
+            if phrase != "ARM MAX":
+                raise ServiceError('Type exactly "ARM MAX" to arm the maximum capital')
+            if self._session_armed:
+                raise ServiceError("Disarm the live session before arming maximum capital")
+            if self._trade_in_progress:
+                raise ServiceError("Another trade is already in progress")
+            if self._position.is_open:
+                raise ServiceError("Maximum capital can only be armed while the account is flat")
+            if not self._market or not self._spot_account or not self._futures_account:
+                raise ServiceError("Current market data and both account balances are required")
+            if self._spot_account.krw_free < self.config.risk.min_krw_balance:
+                raise ServiceError(
+                    f"Bithumb free balance is below the required "
+                    f"{self.config.risk.min_krw_balance:,.0f} KRW"
+                )
+            if self._futures_account.usdt_free < self.config.risk.min_usdt_balance:
+                raise ServiceError(
+                    f"Binance free balance is below the required "
+                    f"{self.config.risk.min_usdt_balance:,.2f} USDT"
+                )
+
+            snapshot = self._market
+            plan = self.executor.plan_max_open(
+                snapshot,
+                self.settings,
+                self._spot_account,
+                self._futures_account,
+            )
+            self._assert_balances(plan, snapshot)
+            maximum_cap = plan.requested_krw
+            self.update_settings(
+                {
+                    "max_experiment_krw": maximum_cap,
+                    "order_amount_krw": maximum_cap,
+                }
+            )
+            self._session_armed = True
+            self._maximum_cap_armed = True
+            self._maximum_hedge_notional_krw = (
+                plan.maximum_hedge_notional_krw or plan.maximum_spot_spend_krw
+            )
+            self._maximum_cap_limiting_venue = plan.limiting_venue
+            limiting_venue_label = {
+                "bithumb": "Bithumb KRW",
+                "binance": "Binance 레버리지 반영 담보",
+            }.get(plan.limiting_venue, "unknown")
+            self._add_activity(
+                "Live session",
+                f"Maximum hedge armed at {self._maximum_hedge_notional_krw:,.0f} KRW "
+                f"({limiting_venue_label} limited)",
+            )
+            self._notify(
+                "🔐 <b>최대 자본으로 라이브 세션 무장</b>\n"
+                "<code>LIVE ORDERS ENABLED · MAX</code>\n\n"
+                f"{self._html_line('최대 헤지 명목가치', f'{self._maximum_hedge_notional_krw:,.0f} KRW')}\n"
+                f"{self._html_line('제한 거래소', limiting_venue_label)}\n"
+                f"{self._html_line('예상 현물 매수', f'{plan.maximum_spot_spend_krw:,.0f} KRW')}\n"
+                f"{self._html_line('예상 선물 증거금', f'{plan.maximum_futures_margin_krw:,.0f} KRW')}\n"
+                f"{self._html_line('내부 자본 한도', f'{maximum_cap:,.0f} KRW')}\n\n"
+                "왕복 예상 수수료와 선물 증거금 버퍼를 제외한 현재 최대치입니다."
+            )
+
     def disarm_session(self) -> None:
         with self._lock:
             self._session_armed = False
+            self._maximum_cap_armed = False
+            self._maximum_hedge_notional_krw = None
+            self._maximum_cap_limiting_venue = None
             self._set_automation_state(False, "라이브 세션 무장 해제")
             self._add_activity("Live session", "Disarmed; automation stopped")
             self._notify(
@@ -517,6 +600,9 @@ class TradingService:
             self.executor.live_trading = validated.trading.live_trading
             if capital_cap_changed:
                 self._session_armed = False
+                self._maximum_cap_armed = False
+                self._maximum_hedge_notional_krw = None
+                self._maximum_cap_limiting_venue = None
                 self._set_automation_state(False, "최대 자본 한도 변경")
             if self._market and self._market.symbol != self.settings.symbol:
                 self._market = None
@@ -540,18 +626,7 @@ class TradingService:
             snapshot = self._market
             settings = self.settings
             capital_cap_krw = self.config.risk.max_experiment_krw
-            try:
-                plan = self.executor.plan_open(snapshot, settings, capital_cap_krw)
-                if self.config.trading.live_trading:
-                    self._assert_balances(
-                        plan.base_size,
-                        plan.maximum_spot_spend_krw,
-                        snapshot,
-                    )
-            except Exception as exc:
-                self._record_error("execution", exc)
-                self._add_activity("Trade blocked", self._safe_error(exc))
-                raise
+            maximum_cap_armed = self._maximum_cap_armed
             self._trade_in_progress = True
         try:
             balance_before = (
@@ -559,6 +634,15 @@ class TradingService:
             )
             if balance_before is not None and balance_before.total_equity_krw <= 0:
                 raise ServiceError("Total account equity must be positive before a live trade")
+            if maximum_cap_armed:
+                settings = self._balance_capped_settings(
+                    snapshot,
+                    settings,
+                    capital_cap_krw,
+                )
+            plan = self.executor.plan_open(snapshot, settings, capital_cap_krw)
+            if self.config.trading.live_trading:
+                self._assert_balances(plan, snapshot)
             result = self.executor.open_hedged_position(
                 snapshot,
                 settings,
@@ -677,22 +761,37 @@ class TradingService:
 
     def _assert_balances(
         self,
-        base_size: float,
-        spot_spend_krw: float,
+        plan: OpenOrderPlan,
         snapshot: MarketSnapshot,
     ) -> None:
         if not self._spot_account or not self._futures_account:
             raise ServiceError("Both authenticated account snapshots are required")
-        required_krw = max(spot_spend_krw, self.config.risk.min_krw_balance)
+        fee_rate = self.settings.estimated_fee_bps_per_leg / 10_000
+        round_trip_fee_sides = float(ROUND_TRIP_FEE_SIDES)
+        required_krw = max(
+            plan.maximum_spot_spend_krw
+            * (1 + round_trip_fee_sides * fee_rate + float(SPOT_ORDER_BUFFER_RATE)),
+            self.config.risk.min_krw_balance,
+        )
         if self._spot_account.krw_free < required_krw:
             raise ServiceError(
-                f"Bithumb free balance is below the required {required_krw:,.0f} KRW"
+                f"Bithumb free balance is below the required {required_krw:,.0f} KRW "
+                "including estimated fees and order buffer"
             )
-        margin_usdt = (base_size * snapshot.binance.ask / self.settings.leverage) * 1.05
-        required_usdt = max(margin_usdt, self.config.risk.min_usdt_balance)
+        price_multiplier = 1 + self.settings.max_slippage_bps / 10_000
+        futures_notional_usdt = plan.base_size * snapshot.binance.ask * price_multiplier
+        margin_usdt = (futures_notional_usdt / self.settings.leverage) * (
+            1 + float(FUTURES_MARGIN_BUFFER_RATE)
+        )
+        fee_reserve_usdt = futures_notional_usdt * round_trip_fee_sides * fee_rate
+        required_usdt = max(
+            margin_usdt + fee_reserve_usdt,
+            self.config.risk.min_usdt_balance,
+        )
         if self._futures_account.usdt_free < required_usdt:
             raise ServiceError(
-                f"Binance free balance is below the required {required_usdt:,.2f} USDT"
+                f"Binance free balance is below the required {required_usdt:,.2f} USDT "
+                "including margin buffer and estimated fees"
             )
 
     def _roll_daily_counter(self) -> int:
@@ -716,6 +815,7 @@ class TradingService:
                     "last_update": self._last_update,
                     "live_mode": self.config.trading.live_trading,
                     "session_armed": self._session_armed,
+                    "maximum_cap_armed": self._maximum_cap_armed,
                     "automation_enabled": self._automation_enabled,
                     "trade_in_progress": self._trade_in_progress,
                     "private_api_enabled": self.private_api_enabled,
@@ -732,6 +832,8 @@ class TradingService:
                 "settings": asdict(self.settings),
                 "risk": {
                     "max_experiment_krw": self.config.risk.max_experiment_krw,
+                    "maximum_hedge_notional_krw": self._maximum_hedge_notional_krw,
+                    "maximum_cap_limiting_venue": self._maximum_cap_limiting_venue,
                     "daily_entries": self._roll_daily_counter(),
                     "max_daily_entries": self.config.risk.max_daily_entries,
                     "arm_phrase": self._arm_phrase(),
@@ -740,6 +842,34 @@ class TradingService:
                 "activity": list(self._activity),
             }
 
+    def _balance_capped_settings(
+        self,
+        snapshot: MarketSnapshot,
+        settings: TradingConfig,
+        capital_cap_krw: float,
+    ) -> TradingConfig:
+        with self._lock:
+            if not self._spot_account or not self._futures_account:
+                raise ServiceError("Both authenticated account snapshots are required")
+            balance_plan = self.executor.plan_max_open(
+                snapshot,
+                settings,
+                self._spot_account,
+                self._futures_account,
+            )
+        effective_amount = min(
+            settings.order_amount_krw,
+            capital_cap_krw,
+            balance_plan.requested_krw,
+        )
+        if effective_amount < settings.order_amount_krw:
+            self._add_activity(
+                "Maximum cap",
+                f"Entry budget adjusted to current balances: {effective_amount:,.0f} KRW",
+            )
+            return replace(settings, order_amount_krw=effective_amount)
+        return settings
+
     def get_trade_logs(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._lock:
             return [asdict(item) for item in self.trade_log_store.load(limit=limit)]
@@ -747,12 +877,11 @@ class TradingService:
     def get_performance(self, limit: int = 500) -> dict[str, Any]:
         with self._lock:
             trades = self.trade_log_store.load(limit=limit)
-        date_range = benchmark_date_range(trades)
         closes = None
         benchmark_error = None
-        if date_range is not None:
+        if has_actual_trades(trades):
             try:
-                closes = self.benchmark.fetch_closes(*date_range)
+                closes = self.benchmark.fetch_closes()
             except Exception as exc:
                 benchmark_error = self._safe_error(exc)
         return build_performance_report(
@@ -1242,7 +1371,8 @@ class TradingService:
         )
 
     def _arm_phrase(self) -> str:
-        return f"ARM {self.config.risk.max_experiment_krw:g} KRW"
+        amount = f"{self.config.risk.max_experiment_krw:.10f}".rstrip("0").rstrip(".")
+        return f"ARM {amount} KRW"
 
     @staticmethod
     def _safe_error(exc: Exception | str) -> str:
