@@ -445,24 +445,20 @@
         </section>
 
         <section id="marketsView" class="view-panel" role="tabpanel" aria-labelledby="marketsTab" data-view-panel="markets" hidden>
-          <div class="view-heading"><h1>Market detail</h1><p>Compare both executable legs on one KRW scale and inspect the current FX basis.</p></div>
+          <div class="view-heading"><h1>Market detail</h1><p>Compare Bithumb and FX-converted Binance last prices on one KRW scale and inspect the current FX basis.</p></div>
           <section class="market-grid">
             <article class="panel market-route">
               <div class="panel-head compact">
-                <div class="panel-title-group"><div class="panel-title">Executable route</div><div class="panel-subtitle">Bithumb and FX-converted Binance on a shared KRW scale</div></div>
-                <div class="segmented-control" aria-label="Route side">
-                  <button class="segmented-button" type="button" data-route-mode="entry" aria-pressed="true">Entry</button>
-                  <button class="segmented-button" type="button" data-route-mode="exit" aria-pressed="false">Exit</button>
-                </div>
+                <div class="panel-title-group"><div class="panel-title">Last-price comparison</div><div class="panel-subtitle">Bithumb and FX-converted Binance last prices on a shared KRW scale</div></div>
               </div>
               <div class="route-summary">
-                <div><div id="routeLabel" class="eyebrow">Entry premium</div><div id="routePremium" class="route-value">—</div></div>
+                <div><div id="routeLabel" class="eyebrow">Reference premium</div><div id="routePremium" class="route-value">—</div></div>
                 <div id="routeCopy" class="route-copy">Waiting for live quotes.</div>
               </div>
-              <div id="priceScale" class="price-scale" role="img" aria-label="Executable Bithumb and converted Binance price comparison">
+              <div id="priceScale" class="price-scale" role="img" aria-label="Bithumb and converted Binance last-price comparison">
                 <div class="price-axis"></div>
-                <div id="bithumbMarker" class="price-marker domestic"><div class="marker-label"><strong id="bithumbRoutePrice">—</strong><span>Bithumb · KRW</span></div><span class="marker-dot"></span></div>
-                <div id="binanceMarker" class="price-marker foreign"><div class="marker-label"><strong id="binanceRoutePrice">—</strong><span>Binance · converted</span></div><span class="marker-dot"></span></div>
+                <div id="bithumbMarker" class="price-marker domestic"><div class="marker-label"><strong id="bithumbRoutePrice">—</strong><span>Bithumb · last</span></div><span class="marker-dot"></span></div>
+                <div id="binanceMarker" class="price-marker foreign"><div class="marker-label"><strong id="binanceRoutePrice">—</strong><span>Binance · last converted</span></div><span class="marker-dot"></span></div>
                 <span id="scaleStart" class="scale-tick start">—</span><span id="scaleMiddle" class="scale-tick middle">—</span><span id="scaleEnd" class="scale-tick end">—</span>
               </div>
               <div class="quote-strip">
@@ -654,7 +650,6 @@
     let state = null;
     let formInitialized = false;
     let requestInFlight = false;
-    let routeMode = 'entry';
     let pnlView = 'drivers';
     let selectedPnlKey = null;
     let tradeLogsLoaded = false;
@@ -715,20 +710,18 @@
 
     function renderMarketRoute(next) {
       const market = next.market;
-      document.querySelectorAll('[data-route-mode]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.routeMode === routeMode)));
       if (!market) {
-        set('routeLabel', routeMode === 'entry' ? 'Entry premium' : 'Exit premium');
+        set('routeLabel', 'Reference premium');
         set('routePremium', '—'); set('routeCopy', 'Waiting for live quotes.');
         set('bithumbRoutePrice', '—'); set('binanceRoutePrice', '—');
         ['scaleStart', 'scaleMiddle', 'scaleEnd'].forEach(id => set(id, '—'));
         $('bithumbMarker').hidden = true; $('binanceMarker').hidden = true;
         return;
       }
-      const entry = routeMode === 'entry';
-      const domestic = entry ? market.bithumb.ask : market.bithumb.bid;
-      const foreignQuote = entry ? market.binance.bid : market.binance.ask;
+      const domestic = market.bithumb.last;
+      const foreignQuote = market.binance.last;
       const foreignKrw = foreignQuote * market.usd_krw.last;
-      const premium = entry ? market.entry_kimp_pct : market.exit_kimp_pct;
+      const premium = market.kimp_pct;
       const difference = domestic - foreignKrw;
       const midpoint = (domestic + foreignKrw) / 2;
       const padding = Math.max(Math.abs(difference) * .45, Math.abs(midpoint) * .0015, .01);
@@ -739,17 +732,17 @@
       let foreignPosition = position(foreignKrw);
       if (Math.abs(domesticPosition - foreignPosition) < 5) { domesticPosition = 54; foreignPosition = 46; }
 
-      set('routeLabel', entry ? 'Entry premium' : 'Exit premium');
+      set('routeLabel', 'Reference premium');
       set('routePremium', pct(premium)); tone('routePremium', premium);
       set('bithumbRoutePrice', `${fmt(domestic, 2)} KRW`);
       set('binanceRoutePrice', `${fmt(foreignKrw, 2)} KRW`);
       const relation = difference >= 0 ? 'above' : 'below';
-      set('routeCopy', `The domestic executable price is ${krw(Math.abs(difference))} ${relation} the FX-converted offshore leg.`);
+      set('routeCopy', `The domestic last price is ${krw(Math.abs(difference))} ${relation} the FX-converted offshore last price.`);
       $('bithumbMarker').hidden = false; $('binanceMarker').hidden = false;
       $('bithumbMarker').style.left = `${domesticPosition}%`;
       $('binanceMarker').style.left = `${foreignPosition}%`;
       set('scaleStart', fmt(minimum, 2)); set('scaleMiddle', fmt(midpoint, 2)); set('scaleEnd', fmt(maximum, 2));
-      $('priceScale').setAttribute('aria-label', `${entry ? 'Entry' : 'Exit'} route: Bithumb ${fmt(domestic, 2)} KRW, converted Binance ${fmt(foreignKrw, 2)} KRW, premium ${pct(premium)}`);
+      $('priceScale').setAttribute('aria-label', `Last-price comparison: Bithumb ${fmt(domestic, 2)} KRW, converted Binance ${fmt(foreignKrw, 2)} KRW, reference premium ${pct(premium)}`);
     }
 
     function renderFxBasis(next) {
@@ -1264,9 +1257,6 @@
       finally { requestInFlight = false; }
     }
 
-    document.querySelectorAll('[data-route-mode]').forEach(button => button.addEventListener('click', () => {
-      routeMode = button.dataset.routeMode; if (state) renderMarketRoute(state);
-    }));
     document.querySelectorAll('[data-pnl-view]').forEach(button => button.addEventListener('click', () => {
       pnlView = button.dataset.pnlView; selectedPnlKey = null; if (state) renderPnlChart(state);
     }));
