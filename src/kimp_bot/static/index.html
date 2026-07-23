@@ -559,14 +559,14 @@
             <article class="summary-card"><div class="summary-title">Return difference</div><div id="outperformance" class="summary-value">—</div><div class="summary-caption">Strategy ROE minus S&amp;P 500</div></article>
           </section>
           <section class="panel performance-controls" aria-label="Performance chart controls">
-            <div class="performance-control"><label for="performanceGranularity">Group by</label><select id="performanceGranularity"><option value="trade">Per trade</option><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select></div>
+            <div class="performance-control"><label for="performanceGranularity">Group by</label><select id="performanceGranularity"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select></div>
             <div class="performance-control"><label for="performanceStart">From</label><input id="performanceStart" type="date"></div>
             <div class="performance-control"><label for="performanceEnd">To</label><input id="performanceEnd" type="date"></div>
             <div id="performanceRangeCaption" class="performance-range-caption" aria-live="polite">Charts use all balance-backed trades and reset to zero at the selected start.</div>
           </section>
           <section class="performance-chart-grid">
             <article class="panel">
-              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Cumulative ROE</div><div id="performanceRoeChartSubtitle" class="panel-subtitle">Time-weighted return by completed, balance-backed trade</div></div><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
+              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Cumulative ROE</div><div id="performanceRoeChartSubtitle" class="panel-subtitle">Time-weighted return by day</div></div><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
               <svg id="performanceRoeChart" class="performance-chart" viewBox="0 0 640 285" role="img" aria-label="No performance return data yet"></svg>
             </article>
             <article class="panel">
@@ -1059,9 +1059,8 @@
       return `${year}-${month}-${day}`;
     }
 
-    function performanceBucket(point, granularity, index) {
+    function performanceBucket(point, granularity) {
       const date = new Date(point.timestamp);
-      if (granularity === 'trade') return {key: `trade-${index}`, axisLabel: date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'}), axisSublabel: date.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'}), periodLabel: date.toLocaleString()};
       if (granularity === 'day') return {key: localDateKey(date), axisLabel: date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'}), axisSublabel: null, periodLabel: date.toLocaleDateString(undefined, {year: 'numeric', month: 'long', day: 'numeric'})};
       const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
       if (granularity === 'week') {
@@ -1079,8 +1078,8 @@
       });
       if (!intervals.length) return {series: [], tradeCount: 0, periodCount: 0};
       const buckets = [];
-      intervals.forEach((point, index) => {
-        const definition = performanceBucket(point, granularity, index);
+      intervals.forEach(point => {
+        const definition = performanceBucket(point, granularity);
         let bucket = buckets[buckets.length - 1];
         if (!bucket || bucket.key !== definition.key) { bucket = {...definition, items: []}; buckets.push(bucket); }
         bucket.items.push(point);
@@ -1128,7 +1127,7 @@
       const granularity = $('performanceGranularity').value; const start = $('performanceStart').value; const end = $('performanceEnd').value;
       const invalidRange = Boolean(start && end && start > end);
       const result = invalidRange ? {series: [], tradeCount: 0, periodCount: 0} : buildPerformanceChartSeries(performanceReport.series || [], granularity, start, end);
-      const intervalLabels = {trade: 'completed trade', day: 'day', week: 'week (Monday start)', month: 'month'};
+      const intervalLabels = {day: 'day', week: 'week (Monday start)', month: 'month'};
       set('performanceRoeChartSubtitle', `Time-weighted return by ${intervalLabels[granularity]}; selected range rebased to zero`);
       const emptyMessage = invalidRange ? 'The start date must not be after the end date.' : 'No balance-backed trades in the selected range.';
       renderLineChart('performanceRoeChart', result.series, 'cumulative_roe_pct', 'benchmark_cumulative_roe_pct', value => pct(value), (value, step) => {
@@ -1143,7 +1142,7 @@
       }, 'Cumulative profit', emptyMessage);
       if (invalidRange) { set('performanceRangeCaption', emptyMessage); return; }
       if (!result.tradeCount) { set('performanceRangeCaption', emptyMessage); return; }
-      const periodNames = {trade: 'point', day: 'day', week: 'week', month: 'month'}; const periodName = periodNames[granularity];
+      const periodNames = {day: 'day', week: 'week', month: 'month'}; const periodName = periodNames[granularity];
       const rangeLabel = start === end ? inputDateLabel(start) : `${inputDateLabel(start)} – ${inputDateLabel(end)}`;
       set('performanceRangeCaption', `${result.tradeCount} trade${result.tradeCount === 1 ? '' : 's'} · ${result.periodCount} ${periodName}${result.periodCount === 1 ? '' : 's'} · ${rangeLabel} · rebased to zero`);
     }
