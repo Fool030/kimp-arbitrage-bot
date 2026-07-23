@@ -20,6 +20,8 @@ def actual_trade(
     after_at: str,
     before_total_krw: float,
     actual_pnl_krw: float,
+    before_usd_krw: float = 1400.0,
+    after_usd_krw: float = 1400.0,
 ) -> TradeLog:
     return TradeLog(
         id=identifier,
@@ -37,8 +39,8 @@ def actual_trade(
         exit_binance_usdt=0.5,
         entry_kimp_pct=0.5,
         exit_kimp_pct=2.0,
-        entry_usd_krw=1400.0,
-        exit_usd_krw=1410.0,
+        entry_usd_krw=before_usd_krw,
+        exit_usd_krw=after_usd_krw,
         capital_krw=5_184.0,
         spot_pnl_krw=73.5,
         futures_pnl_usdt=0.0049,
@@ -52,6 +54,8 @@ def actual_trade(
         balance_after_at=after_at,
         balance_before_total_krw=before_total_krw,
         balance_after_total_krw=before_total_krw + actual_pnl_krw,
+        balance_before_usd_krw=before_usd_krw,
+        balance_after_usd_krw=after_usd_krw,
         actual_pnl_krw=actual_pnl_krw,
         roe_pct=actual_pnl_krw / before_total_krw * 100,
         pnl_source="account_balance",
@@ -141,6 +145,27 @@ class PerformanceReportTests(unittest.TestCase):
 
         self.assertAlmostEqual(report["summary"]["benchmark_roe_pct"], 1.0)
         self.assertAlmostEqual(report["summary"]["benchmark_profit_krw"], 1_000_000)
+
+    def test_includes_usd_krw_change_in_sp500_return(self) -> None:
+        trade = actual_trade(
+            "fx",
+            before_at="2026-07-01T00:00:00+00:00",
+            after_at="2026-07-02T00:00:00+00:00",
+            before_total_krw=100_000_000,
+            actual_pnl_krw=1_000_000,
+            before_usd_krw=1300.0,
+            after_usd_krw=1430.0,
+        )
+        closes = [
+            BenchmarkClose(date(2026, 7, 1), 100.0),
+            BenchmarkClose(date(2026, 7, 2), 110.0),
+        ]
+
+        report = build_performance_report([trade], benchmark_closes=closes)
+
+        self.assertAlmostEqual(report["summary"]["benchmark_roe_pct"], 21.0)
+        self.assertAlmostEqual(report["summary"]["benchmark_profit_krw"], 21_000_000)
+        self.assertTrue(report["benchmark"]["includes_currency_conversion"])
 
     def test_excludes_legacy_estimates_without_actual_balance_snapshots(self) -> None:
         legacy = actual_trade(

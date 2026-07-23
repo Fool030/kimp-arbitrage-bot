@@ -1216,7 +1216,7 @@
       method.append(document.createTextNode('ROE compounds each trade’s actual balance change over its own starting total equity, so later cash deposits or withdrawals do not rebase history. '));
       if (benchmark.source_url) {
         const link = document.createElement('a'); link.href = benchmark.source_url; link.target = '_blank'; link.rel = 'noreferrer'; link.textContent = `${benchmark.source} ${String(benchmark.frequency || 'index close').toLowerCase()}`;
-        method.append(link, document.createTextNode(' is a price-index comparison excluding dividends and currency conversion.'));
+        method.append(link, document.createTextNode(' is converted to KRW using each trade’s recorded opening and closing USD/KRW rates; dividends and trading or FX costs are excluded.'));
       }
       if (benchmark.error) method.append(document.createTextNode(` Benchmark unavailable: ${benchmark.error}`));
 
