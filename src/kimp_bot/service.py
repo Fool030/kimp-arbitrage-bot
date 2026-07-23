@@ -43,7 +43,9 @@ from kimp_bot.risk import (
     FUTURES_MARGIN_BUFFER_RATE,
     ROUND_TRIP_FEE_SIDES,
     SPOT_ORDER_BUFFER_RATE,
+    BinanceLiquidationRisk,
     OpenOrderPlan,
+    assess_binance_liquidation_risk,
 )
 from kimp_bot.state import (
     AccountEquitySnapshot,
@@ -121,6 +123,8 @@ class TradingService:
         self._last_update: str | None = None
         self._last_action = Action.HOLD
         self._errors: dict[str, str] = {}
+        self._liquidation_risk: BinanceLiquidationRisk | None = None
+        self._liquidation_risk_level = "safe"
         self._activity: deque[dict[str, str]] = deque(maxlen=40)
         self._daily_entry_date = date.today()
         self._daily_entries = 0
@@ -245,12 +249,14 @@ class TradingService:
         with self._lock:
             if self._trade_in_progress:
                 self._last_action = Action.HOLD
-            elif accounts_refreshed:
-                self._reconcile_external_position(snapshot)
-                if evaluate:
-                    self._evaluate_strategy(snapshot)
             else:
-                self._last_action = Action.HOLD
+                if accounts_refreshed:
+                    self._reconcile_external_position(snapshot)
+                risk_action_taken = self._monitor_liquidation_risk(snapshot)
+                if accounts_refreshed and evaluate and not risk_action_taken:
+                    self._evaluate_strategy(snapshot)
+                elif not accounts_refreshed:
+                    self._last_action = Action.HOLD
             self._clear_error("system")
             self._maybe_send_hourly_status(snapshot)
         return snapshot
@@ -409,6 +415,104 @@ class TradingService:
                 "position_sync",
                 "Managed hedge differs from exchange balances; automation was stopped",
             )
+
+    def _monitor_liquidation_risk(self, snapshot: MarketSnapshot) -> bool:
+        account = self._futures_account
+        position = account.position if account else None
+        if position is None or position.side != "short" or position.base_size <= 0:
+            self._liquidation_risk = None
+            self._liquidation_risk_level = "safe"
+            self._clear_error("liquidation_risk")
+            return False
+
+        limits = self.config.risk
+        risk = assess_binance_liquidation_risk(
+            mark_price_usdt=position.mark_price_usdt or snapshot.binance.last,
+            liquidation_price_usdt=position.liquidation_price_usdt,
+            margin_ratio_pct=(
+                account.margin_ratio_pct
+                if account.margin_ratio_pct is not None
+                else position.margin_ratio_pct
+            ),
+            maintenance_margin_usdt=(
+                account.maintenance_margin_usdt
+                if account.maintenance_margin_usdt is not None
+                else position.maintenance_margin_usdt
+            ),
+            short_roe_pct=position.short_roe_pct,
+            warning_liquidation_distance_pct=limits.liquidation_warning_distance_pct,
+            force_close_liquidation_distance_pct=(limits.liquidation_force_close_distance_pct),
+            warning_margin_ratio_pct=limits.margin_ratio_warning_pct,
+            force_close_margin_ratio_pct=limits.margin_ratio_force_close_pct,
+            warning_short_roe_pct=limits.short_roe_warning_pct,
+            force_close_short_roe_pct=limits.short_roe_force_close_pct,
+        )
+        previous_level = self._liquidation_risk_level
+        self._liquidation_risk = risk
+        self._liquidation_risk_level = risk.level
+        if risk.level == "safe":
+            self._clear_error("liquidation_risk")
+            return False
+        if risk.level == "warning":
+            if previous_level != "warning":
+                self._add_activity(
+                    "Binance risk",
+                    f"Liquidation warning: {', '.join(risk.triggers)}",
+                )
+                self._notify(
+                    self._format_liquidation_risk_notification(
+                        risk,
+                        "경고 구간 진입 · 포지션을 계속 감시합니다.",
+                    )
+                )
+            return False
+
+        if not self._position.managed or self._position.source != "managed":
+            if previous_level != "critical":
+                self._add_activity(
+                    "Binance risk",
+                    "Critical external position detected; observe only",
+                )
+                self._notify(
+                    self._format_liquidation_risk_notification(
+                        risk,
+                        "강제청산 구간이지만 외부 포지션이므로 주문하지 않습니다.",
+                    )
+                )
+            return True
+
+        if not self.config.trading.live_trading:
+            if previous_level != "critical":
+                self._add_activity(
+                    "Binance risk",
+                    "Critical managed position detected while live orders are disabled",
+                )
+                self._notify(
+                    self._format_liquidation_risk_notification(
+                        risk,
+                        "라이브 주문이 비활성화되어 자동 청산할 수 없습니다.",
+                    )
+                )
+            return True
+
+        if self._automation_enabled:
+            self._automation_enabled = False
+            self._last_hourly_notification_at = None
+            self._add_activity("Automation", "Paused by Binance liquidation risk")
+        self._session_armed = False
+        self._maximum_cap_armed = False
+        self._maximum_hedge_notional_krw = None
+        self._maximum_cap_limiting_venue = None
+        try:
+            self.close_managed_position(
+                reason="liquidation_risk",
+                emergency=True,
+            )
+            self._clear_error("liquidation_risk")
+        except Exception:
+            # close_managed_position records and de-duplicates the execution error.
+            pass
+        return True
 
     def _thresholds(self) -> StrategyThresholds:
         return StrategyThresholds(
@@ -681,7 +785,12 @@ class TradingService:
             with self._lock:
                 self._trade_in_progress = False
 
-    def close_managed_position(self, *, reason: str = "manual") -> None:
+    def close_managed_position(
+        self,
+        *,
+        reason: str = "manual",
+        emergency: bool = False,
+    ) -> None:
         with self._lock:
             if self._trade_in_progress:
                 raise ServiceError("Another trade is already in progress")
@@ -689,12 +798,20 @@ class TradingService:
                 raise ServiceError("Market data is not ready")
             if not self._position.is_open or not self._position.managed:
                 raise ServiceError("Only a position created by this app can be closed")
-            if self.config.trading.live_trading and not self._session_armed:
+            if self.config.trading.live_trading and not self._session_armed and not emergency:
                 raise ServiceError("Live session is not armed")
-            if self.config.trading.live_trading and not self._position.hedge_verified:
+            if (
+                self.config.trading.live_trading
+                and not self._position.hedge_verified
+                and not emergency
+            ):
                 raise ServiceError("Managed hedge is not verified on both exchanges")
             snapshot = self._market
             size = self._position.size
+            if emergency and self._futures_account:
+                actual_short = self._futures_account.position
+                if actual_short.side == "short" and actual_short.base_size > 0:
+                    size = min(size, actual_short.base_size)
             position_before = replace(self._position)
             if reason == "manual":
                 self._set_automation_state(False, "수동 청산 요청")
@@ -750,7 +867,8 @@ class TradingService:
                 )
         except Exception as exc:
             with self._lock:
-                self._record_error("execution", exc)
+                error_source = "liquidation_risk" if emergency else "execution"
+                self._record_error(error_source, exc)
                 self._add_activity("Manual attention", self._safe_error(exc))
             if isinstance(exc, (ExecutionError, ServiceError)):
                 raise
@@ -838,6 +956,11 @@ class TradingService:
                     "max_daily_entries": self.config.risk.max_daily_entries,
                     "arm_phrase": self._arm_phrase(),
                     "external_positions_observe_only": True,
+                    "binance_liquidation": (
+                        asdict(self._liquidation_risk)
+                        if self._liquidation_risk is not None
+                        else None
+                    ),
                 },
                 "activity": list(self._activity),
             }
@@ -1221,6 +1344,49 @@ class TradingService:
             f"🕒 <code>{self._now_text()}</code>"
         )
 
+    def _format_liquidation_risk_notification(
+        self,
+        risk: BinanceLiquidationRisk,
+        action: str,
+    ) -> str:
+        title = (
+            "🚨 <b>Binance 청산 위험 · 강제청산 기준</b>"
+            if risk.level == "critical"
+            else "⚠️ <b>Binance 청산 위험 경고</b>"
+        )
+        liquidation_distance = (
+            f"{risk.liquidation_distance_pct:.2f}%"
+            if risk.liquidation_distance_pct is not None
+            else "N/A"
+        )
+        margin_ratio = (
+            f"{risk.margin_ratio_pct:.2f}%" if risk.margin_ratio_pct is not None else "N/A"
+        )
+        maintenance_margin = (
+            f"{risk.maintenance_margin_usdt:.4f} USDT"
+            if risk.maintenance_margin_usdt is not None
+            else "N/A"
+        )
+        short_roe = f"{risk.short_roe_pct:+.2f}%" if risk.short_roe_pct is not None else "N/A"
+        trigger_labels = {
+            "liquidation_distance": "청산가 거리",
+            "margin_ratio": "증거금률",
+            "short_roe": "숏 ROE",
+        }
+        triggers = ", ".join(trigger_labels.get(item, item) for item in risk.triggers)
+        return (
+            f"{title}\n"
+            f"<code>{self._html(self.settings.symbol)} · {risk.level.upper()}</code>\n\n"
+            "📉 <b>Binance 포지션 위험 지표</b>\n"
+            f"{self._html_line('청산가 거리', liquidation_distance)}\n"
+            f"{self._html_line('증거금률', margin_ratio)}\n"
+            f"{self._html_line('유지증거금', maintenance_margin)}\n"
+            f"{self._html_line('숏 ROE', short_roe)}\n"
+            f"{self._html_line('발동 기준', triggers)}\n\n"
+            f"{self._html_line('조치', action)}\n\n"
+            f"🕒 <code>{self._now_text()}</code>"
+        )
+
     def _format_close_notification(
         self,
         snapshot: MarketSnapshot,
@@ -1263,6 +1429,7 @@ class TradingService:
             "manual": "수동 청산",
             "close": "목표 김프 도달",
             "stop_loss": "손절 기준 도달",
+            "liquidation_risk": "Binance 청산 위험 강제청산",
         }.get(reason, reason)
         residual = (
             f"부분 청산 / 잔여 {result.residual_size:g} {snapshot.symbol}"
@@ -1285,6 +1452,16 @@ class TradingService:
                 f"{self._html_line('실제 수익', f'{trade_log.actual_pnl_krw:+,.0f} KRW')}\n"
                 f"{self._html_line('ROE', f'{trade_log.roe_pct:+.4f}%')}\n\n"
             )
+        risk_block = ""
+        if reason == "liquidation_risk" and self._liquidation_risk is not None:
+            risk = self._liquidation_risk
+            risk_block = (
+                "🚨 <b>강제청산 발동 지표</b>\n"
+                f"{self._html_line('청산가 거리', self._risk_pct(risk.liquidation_distance_pct))}\n"
+                f"{self._html_line('증거금률', self._risk_pct(risk.margin_ratio_pct))}\n"
+                f"{self._html_line('유지증거금', self._risk_usdt(risk.maintenance_margin_usdt))}\n"
+                f"{self._html_line('숏 ROE', self._risk_pct(risk.short_roe_pct, signed=True))}\n\n"
+            )
         return (
             "🏁 <b>KIMP hedge 청산</b>\n"
             f"<code>{'LIVE' if result.live else 'SIMULATION'} · "
@@ -1293,6 +1470,7 @@ class TradingService:
             f"{self._html_line('사유', reason_label)}\n"
             f"{self._html_line('상태', residual)}\n"
             f"{self._html_line('청산 수량', f'{result.closed_size:g} {snapshot.symbol}')}\n\n"
+            f"{risk_block}"
             "📊 <b>김치 프리미엄</b>\n"
             f"{self._html_line('진입 → 청산 김프', f'{entry_kimp:+.3f}% → {close_kimp:+.3f}%')}\n\n"
             "💱 <b>청산 체결가</b>\n"
@@ -1303,6 +1481,16 @@ class TradingService:
             f"{pnl_block}\n\n"
             f"🕒 <code>{self._now_text()}</code>"
         )
+
+    @staticmethod
+    def _risk_pct(value: float | None, *, signed: bool = False) -> str:
+        if value is None:
+            return "N/A"
+        return f"{value:+.2f}%" if signed else f"{value:.2f}%"
+
+    @staticmethod
+    def _risk_usdt(value: float | None) -> str:
+        return "N/A" if value is None else f"{value:.4f} USDT"
 
     def _record_error(self, source: str, error: Exception | str) -> None:
         message = self._safe_error(error)

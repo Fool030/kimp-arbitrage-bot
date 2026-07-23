@@ -36,6 +36,10 @@ class FuturesPosition:
     unrealized_pnl_usdt: float = 0.0
     leverage: float | None = None
     liquidation_price_usdt: float | None = None
+    initial_margin_usdt: float | None = None
+    maintenance_margin_usdt: float | None = None
+    margin_ratio_pct: float | None = None
+    short_roe_pct: float | None = None
 
 
 @dataclass(frozen=True)
@@ -44,6 +48,9 @@ class FuturesAccount:
     usdt_total: float = 0.0
     collateral_currency: str = "USDT"
     position: FuturesPosition = FuturesPosition()
+    margin_balance_usdt: float | None = None
+    maintenance_margin_usdt: float | None = None
+    margin_ratio_pct: float | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +67,15 @@ def _number(value: object, default: float = 0.0) -> float:
         return float(value) if value is not None else default
     except (TypeError, ValueError):
         return default
+
+
+def _optional_number(value: object) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _quote_from_ticker(ticker: dict[str, Any]) -> Quote:
@@ -373,7 +389,12 @@ class BinanceFuturesClient:
     def _fetch_account_once(self, symbol: str) -> FuturesAccount:
         market = self.market_symbol(symbol)
         balance = self.exchange.fetch_balance()
-        positions = self.exchange.fetch_positions()
+        fetch_positions_risk = getattr(self.exchange, "fetch_positions_risk", None)
+        positions = (
+            fetch_positions_risk([market])
+            if fetch_positions_risk is not None
+            else self.exchange.fetch_positions()
+        )
         same_asset = [
             item
             for item in positions
@@ -396,11 +417,24 @@ class BinanceFuturesClient:
         if selected is None:
             selected = next((item for item in parsed if item.market == market), FuturesPosition())
         collateral = balance.get(selected.quote_currency) or {}
+        info = balance.get("info") if isinstance(balance.get("info"), dict) else {}
+        margin_balance = _optional_number(info.get("totalMarginBalance"))
+        maintenance_margin = _optional_number(info.get("totalMaintMargin"))
+        margin_ratio_pct = None
+        if margin_balance is not None and margin_balance > 0 and maintenance_margin is not None:
+            margin_ratio_pct = maintenance_margin / margin_balance * 100
+        if maintenance_margin is None:
+            maintenance_margin = selected.maintenance_margin_usdt
+        if margin_ratio_pct is None:
+            margin_ratio_pct = selected.margin_ratio_pct
         return FuturesAccount(
             usdt_free=_number(collateral.get("free")),
             usdt_total=_number(collateral.get("total")),
             collateral_currency=selected.quote_currency,
             position=selected,
+            margin_balance_usdt=margin_balance,
+            maintenance_margin_usdt=maintenance_margin,
+            margin_ratio_pct=margin_ratio_pct,
         )
 
     def _parse_position(self, position: dict | None) -> FuturesPosition:
@@ -413,6 +447,13 @@ class BinanceFuturesClient:
         if side not in {"long", "short"} or base_size <= 0:
             side = "flat"
             base_size = 0.0
+        initial_margin = _optional_number(position.get("initialMargin"))
+        maintenance_margin = _optional_number(position.get("maintenanceMargin"))
+        margin_ratio = _optional_number(position.get("marginRatio"))
+        short_roe = _optional_number(position.get("percentage"))
+        unrealized_pnl = _number(position.get("unrealizedPnl"))
+        if short_roe is None and initial_margin is not None and initial_margin > 0:
+            short_roe = unrealized_pnl / initial_margin * 100
         return FuturesPosition(
             market=str(position.get("symbol")) if position.get("symbol") else None,
             quote_currency=(
@@ -424,9 +465,13 @@ class BinanceFuturesClient:
             base_size=base_size,
             entry_price_usdt=_number(position.get("entryPrice")) or None,
             mark_price_usdt=_number(position.get("markPrice")) or None,
-            unrealized_pnl_usdt=_number(position.get("unrealizedPnl")),
+            unrealized_pnl_usdt=unrealized_pnl,
             leverage=_number(position.get("leverage")) or None,
             liquidation_price_usdt=_number(position.get("liquidationPrice")) or None,
+            initial_margin_usdt=initial_margin,
+            maintenance_margin_usdt=maintenance_margin,
+            margin_ratio_pct=margin_ratio * 100 if margin_ratio is not None else None,
+            short_roe_pct=short_roe,
         )
 
     def set_leverage(self, symbol: str, leverage: int) -> None:

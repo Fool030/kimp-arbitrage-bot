@@ -23,3 +23,9 @@ risk:
   max_daily_entries: 3
   min_krw_balance: 5000
   min_usdt_balance: 5
+  liquidation_warning_distance_pct: 20
+  liquidation_force_close_distance_pct: 5
+  margin_ratio_warning_pct: 60
+  margin_ratio_force_close_pct: 85
+  short_roe_warning_pct: -70
+  short_roe_force_close_pct: -85

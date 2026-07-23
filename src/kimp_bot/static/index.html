@@ -991,7 +991,7 @@
         cell.className = 'empty-log'; cell.colSpan = 10; cell.textContent = 'Open and close a managed hedge to create the first trading log.';
         row.append(cell); root.append(row); return;
       }
-      const reasonLabels = {manual: 'Manual close', close: 'Target reached', stop_loss: 'Stop loss'};
+      const reasonLabels = {manual: 'Manual close', close: 'Target reached', stop_loss: 'Stop loss', liquidation_risk: 'Binance liquidation risk'};
       const makeCell = (primary, secondary = null) => {
         const cell = document.createElement('td'); const main = document.createElement('strong'); main.textContent = primary; cell.append(main);
         const details = Array.isArray(secondary) ? secondary : secondary == null ? [] : [secondary];
