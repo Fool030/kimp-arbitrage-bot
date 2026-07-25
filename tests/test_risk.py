@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from kimp_bot.risk import (
     RiskViolation,
+    assess_binance_liquidation_risk,
     assert_live_order_cap,
     build_maximum_open_order_plan,
     build_open_order_plan,
@@ -13,6 +14,43 @@ from kimp_bot.risk import (
 
 
 class RiskTests(unittest.TestCase):
+    def test_binance_liquidation_risk_uses_the_most_severe_trigger(self) -> None:
+        warning = assess_binance_liquidation_risk(
+            mark_price_usdt=1.0,
+            liquidation_price_usdt=1.15,
+            margin_ratio_pct=65,
+            maintenance_margin_usdt=6.5,
+            short_roe_pct=-75,
+            warning_liquidation_distance_pct=20,
+            force_close_liquidation_distance_pct=5,
+            warning_margin_ratio_pct=60,
+            force_close_margin_ratio_pct=85,
+            warning_short_roe_pct=-70,
+            force_close_short_roe_pct=-85,
+        )
+        critical = assess_binance_liquidation_risk(
+            mark_price_usdt=1.0,
+            liquidation_price_usdt=1.04,
+            margin_ratio_pct=65,
+            maintenance_margin_usdt=6.5,
+            short_roe_pct=-75,
+            warning_liquidation_distance_pct=20,
+            force_close_liquidation_distance_pct=5,
+            warning_margin_ratio_pct=60,
+            force_close_margin_ratio_pct=85,
+            warning_short_roe_pct=-70,
+            force_close_short_roe_pct=-85,
+        )
+
+        self.assertEqual(warning.level, "warning")
+        self.assertEqual(
+            warning.triggers,
+            ("liquidation_distance", "margin_ratio", "short_roe"),
+        )
+        self.assertAlmostEqual(warning.liquidation_distance_pct, 15)
+        self.assertEqual(critical.level, "critical")
+        self.assertEqual(critical.triggers, ("liquidation_distance",))
+
     def test_maximum_plan_reserves_round_trip_fees_from_free_balances(self) -> None:
         without_fees = build_maximum_open_order_plan(
             spot_free_krw=10_000,

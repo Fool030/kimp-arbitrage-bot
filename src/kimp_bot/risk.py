@@ -26,6 +26,76 @@ class OpenOrderPlan:
     limiting_venue: str | None = None
 
 
+@dataclass(frozen=True)
+class BinanceLiquidationRisk:
+    level: str
+    liquidation_distance_pct: float | None
+    margin_ratio_pct: float | None
+    maintenance_margin_usdt: float | None
+    short_roe_pct: float | None
+    triggers: tuple[str, ...]
+
+
+def assess_binance_liquidation_risk(
+    *,
+    mark_price_usdt: float | None,
+    liquidation_price_usdt: float | None,
+    margin_ratio_pct: float | None,
+    maintenance_margin_usdt: float | None,
+    short_roe_pct: float | None,
+    warning_liquidation_distance_pct: float,
+    force_close_liquidation_distance_pct: float,
+    warning_margin_ratio_pct: float,
+    force_close_margin_ratio_pct: float,
+    warning_short_roe_pct: float,
+    force_close_short_roe_pct: float,
+) -> BinanceLiquidationRisk:
+    liquidation_distance_pct = None
+    if (
+        mark_price_usdt is not None
+        and mark_price_usdt > 0
+        and liquidation_price_usdt is not None
+        and liquidation_price_usdt > 0
+    ):
+        liquidation_distance_pct = (liquidation_price_usdt / mark_price_usdt - 1) * 100
+
+    warning_triggers: list[str] = []
+    critical_triggers: list[str] = []
+    if liquidation_distance_pct is not None:
+        if liquidation_distance_pct <= force_close_liquidation_distance_pct:
+            critical_triggers.append("liquidation_distance")
+        elif liquidation_distance_pct <= warning_liquidation_distance_pct:
+            warning_triggers.append("liquidation_distance")
+    if margin_ratio_pct is not None:
+        if margin_ratio_pct >= force_close_margin_ratio_pct:
+            critical_triggers.append("margin_ratio")
+        elif margin_ratio_pct >= warning_margin_ratio_pct:
+            warning_triggers.append("margin_ratio")
+    if short_roe_pct is not None:
+        if short_roe_pct <= force_close_short_roe_pct:
+            critical_triggers.append("short_roe")
+        elif short_roe_pct <= warning_short_roe_pct:
+            warning_triggers.append("short_roe")
+
+    if critical_triggers:
+        level = "critical"
+        triggers = critical_triggers
+    elif warning_triggers:
+        level = "warning"
+        triggers = warning_triggers
+    else:
+        level = "safe"
+        triggers = []
+    return BinanceLiquidationRisk(
+        level=level,
+        liquidation_distance_pct=liquidation_distance_pct,
+        margin_ratio_pct=margin_ratio_pct,
+        maintenance_margin_usdt=maintenance_margin_usdt,
+        short_roe_pct=short_roe_pct,
+        triggers=tuple(triggers),
+    )
+
+
 def build_open_order_plan(
     *,
     requested_krw: float,

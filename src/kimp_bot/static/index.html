@@ -991,7 +991,7 @@
         cell.className = 'empty-log'; cell.colSpan = 10; cell.textContent = 'Open and close a managed hedge to create the first trading log.';
         row.append(cell); root.append(row); return;
       }
-      const reasonLabels = {manual: 'Manual close', close: 'Target reached', stop_loss: 'Stop loss'};
+      const reasonLabels = {manual: 'Manual close', close: 'Target reached', stop_loss: 'Stop loss', liquidation_risk: 'Binance liquidation risk'};
       const makeCell = (primary, secondary = null) => {
         const cell = document.createElement('td'); const main = document.createElement('strong'); main.textContent = primary; cell.append(main);
         const details = Array.isArray(secondary) ? secondary : secondary == null ? [] : [secondary];
@@ -1052,6 +1052,13 @@
       return `${year}-${month}-${day}`;
     }
 
+    function localDateFromKey(value) {
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || '');
+      if (!match) return null;
+      const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+      return localDateKey(date) === value ? date : null;
+    }
+
     function performanceBucket(point, granularity) {
       const date = new Date(point.timestamp);
       if (granularity === 'day') return {key: localDateKey(date), axisLabel: date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'}), axisSublabel: null, periodLabel: date.toLocaleDateString(undefined, {year: 'numeric', month: 'long', day: 'numeric'})};
@@ -1064,30 +1071,48 @@
       return {key: localDateKey(start).slice(0, 7), axisLabel: start.toLocaleDateString(undefined, {month: 'short', year: 'numeric'}), axisSublabel: null, periodLabel: start.toLocaleDateString(undefined, {month: 'long', year: 'numeric'})};
     }
 
+    function performanceBuckets(startDate, endDate, granularity) {
+      let cursor = localDateFromKey(startDate); const last = localDateFromKey(endDate);
+      if (!cursor || !last || cursor > last) return [];
+      const buckets = [];
+      while (cursor <= last) {
+        const definition = performanceBucket({timestamp: cursor}, granularity);
+        if (!buckets.length || buckets[buckets.length - 1].key !== definition.key) buckets.push({...definition, items: []});
+        if (granularity === 'day') cursor.setDate(cursor.getDate() + 1);
+        else if (granularity === 'week') {
+          cursor = localDateFromKey(definition.key);
+          cursor.setDate(cursor.getDate() + 7);
+        } else cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+      }
+      return buckets;
+    }
+
     function buildPerformanceChartSeries(points, granularity, startDate, endDate) {
       const intervals = points.slice(1).filter(point => {
         const key = localDateKey(point.timestamp);
         return key && (!startDate || key >= startDate) && (!endDate || key <= endDate);
       });
-      if (!intervals.length) return {series: [], tradeCount: 0, periodCount: 0};
-      const buckets = [];
+      const firstDate = startDate || (intervals.length ? localDateKey(intervals[0].timestamp) : '');
+      const lastDate = endDate || (intervals.length ? localDateKey(intervals[intervals.length - 1].timestamp) : '');
+      const buckets = performanceBuckets(firstDate, lastDate, granularity);
+      if (!buckets.length) return {series: [], tradeCount: intervals.length, periodCount: 0};
+      const bucketByKey = new Map(buckets.map(bucket => [bucket.key, bucket]));
       intervals.forEach(point => {
         const definition = performanceBucket(point, granularity);
-        let bucket = buckets[buckets.length - 1];
-        if (!bucket || bucket.key !== definition.key) { bucket = {...definition, items: []}; buckets.push(bucket); }
-        bucket.items.push(point);
+        bucketByKey.get(definition.key)?.items.push(point);
       });
-      const hasBenchmark = intervals.every(point => point.benchmark_period_profit_krw != null && Number.isFinite(Number(point.benchmark_period_profit_krw)) && point.benchmark_period_roe_pct != null && Number.isFinite(Number(point.benchmark_period_roe_pct)));
+      const benchmarkPoints = intervals.length ? intervals : points.slice(1);
+      const hasBenchmark = benchmarkPoints.length > 0 && benchmarkPoints.every(point => point.benchmark_period_profit_krw != null && Number.isFinite(Number(point.benchmark_period_profit_krw)) && point.benchmark_period_roe_pct != null && Number.isFinite(Number(point.benchmark_period_roe_pct)));
       let actualProfit = 0; let actualFactor = 1; let benchmarkProfit = 0; let benchmarkFactor = 1;
-      const series = [{timestamp: intervals[0].timestamp, axis_label: 'Start', period_label: 'Selected range start', cumulative_profit_krw: 0, cumulative_roe_pct: 0, benchmark_cumulative_profit_krw: hasBenchmark ? 0 : null, benchmark_cumulative_roe_pct: hasBenchmark ? 0 : null}];
+      const series = [{timestamp: `${firstDate}T00:00:00`, axis_label: 'Start', period_label: 'Selected range start', cumulative_profit_krw: 0, cumulative_roe_pct: 0, benchmark_cumulative_profit_krw: hasBenchmark ? 0 : null, benchmark_cumulative_roe_pct: hasBenchmark ? 0 : null}];
       buckets.forEach(bucket => {
         bucket.items.forEach(point => {
           actualProfit += Number(point.trade_profit_krw || 0); actualFactor *= 1 + Number(point.trade_roe_pct || 0) / 100;
           if (hasBenchmark) { benchmarkProfit += Number(point.benchmark_period_profit_krw); benchmarkFactor *= 1 + Number(point.benchmark_period_roe_pct) / 100; }
         });
-        const last = bucket.items[bucket.items.length - 1];
+        const timestamp = bucket.items.length ? bucket.items[bucket.items.length - 1].timestamp : `${bucket.key}${granularity === 'month' ? '-01' : ''}T00:00:00`;
         series.push({
-          timestamp: last.timestamp, axis_label: bucket.axisLabel, axis_sublabel: bucket.axisSublabel,
+          timestamp, axis_label: bucket.axisLabel, axis_sublabel: bucket.axisSublabel,
           period_label: `${bucket.periodLabel} · ${bucket.items.length} trade${bucket.items.length === 1 ? '' : 's'}`,
           cumulative_profit_krw: actualProfit, cumulative_roe_pct: (actualFactor - 1) * 100,
           benchmark_cumulative_profit_krw: hasBenchmark ? benchmarkProfit : null,
@@ -1135,7 +1160,7 @@
         return krw(value);
       }, 'Cumulative profit', emptyMessage);
       if (invalidRange) { set('performanceRangeCaption', emptyMessage); return; }
-      if (!result.tradeCount) { set('performanceRangeCaption', emptyMessage); return; }
+      if (!result.periodCount) { set('performanceRangeCaption', emptyMessage); return; }
       const periodNames = {day: 'day', week: 'week', month: 'month'}; const periodName = periodNames[granularity];
       const rangeLabel = start === end ? inputDateLabel(start) : `${inputDateLabel(start)} – ${inputDateLabel(end)}`;
       set('performanceRangeCaption', `${result.tradeCount} trade${result.tradeCount === 1 ? '' : 's'} · ${result.periodCount} ${periodName}${result.periodCount === 1 ? '' : 's'} · ${rangeLabel} · rebased to zero`);
