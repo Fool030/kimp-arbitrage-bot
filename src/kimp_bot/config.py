@@ -37,6 +37,12 @@ class RiskConfig:
     max_daily_entries: int = 3
     min_krw_balance: float = 5_000.0
     min_usdt_balance: float = 5.0
+    liquidation_warning_distance_pct: float = 20.0
+    liquidation_force_close_distance_pct: float = 5.0
+    margin_ratio_warning_pct: float = 60.0
+    margin_ratio_force_close_pct: float = 85.0
+    short_roe_warning_pct: float = -70.0
+    short_roe_force_close_pct: float = -85.0
 
 
 @dataclass(frozen=True)
@@ -96,6 +102,13 @@ def _validate(config: AppConfig) -> AppConfig:
         raise ValueError("stop-loss premium must be below entry premium")
     if config.risk.max_daily_entries < 1:
         raise ValueError("risk.max_daily_entries must be positive")
+    risk = config.risk
+    if not (0 < risk.liquidation_force_close_distance_pct < risk.liquidation_warning_distance_pct):
+        raise ValueError("risk liquidation distance must satisfy 0 < force close < warning")
+    if not (0 < risk.margin_ratio_warning_pct < risk.margin_ratio_force_close_pct <= 100):
+        raise ValueError("risk margin ratio must satisfy 0 < warning < force close <= 100")
+    if not (risk.short_roe_force_close_pct < risk.short_roe_warning_pct < 0):
+        raise ValueError("risk short ROE must satisfy force close < warning < 0")
     return replace(config, trading=replace(trading, symbol=symbol))
 
 
@@ -220,6 +233,42 @@ def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:
             max_daily_entries=int(risk.get("max_daily_entries", defaults.risk.max_daily_entries)),
             min_krw_balance=float(risk.get("min_krw_balance", defaults.risk.min_krw_balance)),
             min_usdt_balance=float(risk.get("min_usdt_balance", defaults.risk.min_usdt_balance)),
+            liquidation_warning_distance_pct=float(
+                risk.get(
+                    "liquidation_warning_distance_pct",
+                    defaults.risk.liquidation_warning_distance_pct,
+                )
+            ),
+            liquidation_force_close_distance_pct=float(
+                risk.get(
+                    "liquidation_force_close_distance_pct",
+                    defaults.risk.liquidation_force_close_distance_pct,
+                )
+            ),
+            margin_ratio_warning_pct=float(
+                risk.get(
+                    "margin_ratio_warning_pct",
+                    defaults.risk.margin_ratio_warning_pct,
+                )
+            ),
+            margin_ratio_force_close_pct=float(
+                risk.get(
+                    "margin_ratio_force_close_pct",
+                    defaults.risk.margin_ratio_force_close_pct,
+                )
+            ),
+            short_roe_warning_pct=float(
+                risk.get(
+                    "short_roe_warning_pct",
+                    defaults.risk.short_roe_warning_pct,
+                )
+            ),
+            short_roe_force_close_pct=float(
+                risk.get(
+                    "short_roe_force_close_pct",
+                    defaults.risk.short_roe_force_close_pct,
+                )
+            ),
         ),
         telegram=TelegramConfig(
             bot_token=telegram_bot_token,

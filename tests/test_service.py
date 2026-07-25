@@ -186,6 +186,56 @@ class ClosingBalanceBinance(AccountBinance):
         return FuturesAccount(usdt_free=10_050, usdt_total=10_050)
 
 
+class LiquidationWarningBinance(AccountBinance):
+    def fetch_account(self, symbol: str) -> FuturesAccount:
+        return FuturesAccount(
+            usdt_free=20,
+            usdt_total=100,
+            maintenance_margin_usdt=60,
+            margin_balance_usdt=100,
+            margin_ratio_pct=60,
+            position=FuturesPosition(
+                market="XRP/USDT:USDT",
+                side="short",
+                base_size=4.9,
+                entry_price_usdt=0.5,
+                mark_price_usdt=0.6,
+                unrealized_pnl_usdt=-0.98,
+                leverage=2,
+                liquidation_price_usdt=0.7,
+                initial_margin_usdt=1.4,
+                maintenance_margin_usdt=0.6,
+                margin_ratio_pct=60,
+                short_roe_pct=-70,
+            ),
+        )
+
+
+class CriticalLiquidationBinance(AccountBinance):
+    def fetch_account(self, symbol: str) -> FuturesAccount:
+        return FuturesAccount(
+            usdt_free=1,
+            usdt_total=100,
+            maintenance_margin_usdt=90,
+            margin_balance_usdt=100,
+            margin_ratio_pct=90,
+            position=FuturesPosition(
+                market="XRP/USDT:USDT",
+                side="short",
+                base_size=4.9,
+                entry_price_usdt=0.5,
+                mark_price_usdt=0.715,
+                unrealized_pnl_usdt=-1.0535,
+                leverage=2,
+                liquidation_price_usdt=0.75,
+                initial_margin_usdt=1.225,
+                maintenance_margin_usdt=0.9,
+                margin_ratio_pct=90,
+                short_roe_pct=-86,
+            ),
+        )
+
+
 class RecordingNotifier:
     def __init__(self) -> None:
         self.messages: list[str] = []
@@ -242,6 +292,113 @@ def simulated_managed_service(
 
 
 class ServiceTests(unittest.TestCase):
+    def test_liquidation_warning_is_sent_only_when_entering_the_risk_zone(self) -> None:
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                default_config(),
+                bithumb=AccountBithumb(),
+                binance=LiquidationWarningBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=True,
+                notifier=notifier,
+            )
+
+            service.poll_once(evaluate=False)
+            service.poll_once(evaluate=False)
+            state = service.get_state()
+
+        warnings = [message for message in notifier.messages if "Binance 청산 위험 경고" in message]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("청산가 거리", warnings[0])
+        self.assertIn("증거금률", warnings[0])
+        self.assertIn("유지증거금", warnings[0])
+        self.assertIn("숏 ROE", warnings[0])
+        self.assertEqual(state["risk"]["binance_liquidation"]["level"], "warning")
+
+    def test_critical_liquidation_risk_force_closes_unarmed_managed_position(
+        self,
+    ) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            store = PositionStore(Path(temporary) / "position.json")
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=4.9,
+                bithumb_price=705,
+                binance_price=0.5,
+                usd_krw=1400,
+                leverage=2,
+                source="managed",
+                managed=True,
+            )
+            store.save(position)
+            service = TradingService(
+                config,
+                bithumb=AccountBithumb(),
+                binance=CriticalLiquidationBinance(),
+                fx=AccountFx(),
+                store=store,
+                private_api_enabled=True,
+                notifier=notifier,
+            )
+            service.executor = LiveCloseExecutor()
+            self.assertFalse(service.get_state()["status"]["session_armed"])
+
+            service.poll_once(evaluate=False)
+            state = service.get_state()
+            logs = service.get_trade_logs()
+
+        self.assertFalse(state["position"]["is_open"])
+        self.assertFalse(state["status"]["session_armed"])
+        self.assertFalse(state["status"]["automation_enabled"])
+        self.assertEqual(logs[0]["close_reason"], "liquidation_risk")
+        message = next(
+            message for message in notifier.messages if "Binance 청산 위험 강제청산" in message
+        )
+        self.assertIn("강제청산 발동 지표", message)
+        self.assertIn("-86.00%", message)
+
+    def test_global_live_order_switch_prevents_emergency_order(self) -> None:
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            store = PositionStore(Path(temporary) / "position.json")
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=4.9,
+                bithumb_price=705,
+                binance_price=0.5,
+                usd_krw=1400,
+                leverage=2,
+                source="managed",
+                managed=True,
+            )
+            store.save(position)
+            service = TradingService(
+                default_config(),
+                bithumb=AccountBithumb(),
+                binance=CriticalLiquidationBinance(),
+                fx=AccountFx(),
+                store=store,
+                private_api_enabled=True,
+                notifier=notifier,
+            )
+            service.executor = LiveCloseExecutor()
+
+            service.poll_once(evaluate=False)
+            state = service.get_state()
+
+        self.assertTrue(state["position"]["is_open"])
+        message = next(
+            message
+            for message in notifier.messages
+            if "Binance 청산 위험 · 강제청산 기준" in message
+        )
+        self.assertIn("라이브 주문이 비활성화", message)
+
     def test_automation_changes_send_notifications(self) -> None:
         notifier = RecordingNotifier()
         with tempfile.TemporaryDirectory() as temporary:

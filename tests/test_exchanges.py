@@ -57,6 +57,45 @@ class FlakyBinanceExchange:
         return []
 
 
+class BinanceRiskPositionExchange(FlakyBinanceExchange):
+    def __init__(self) -> None:
+        super().__init__()
+        self.balance_calls = 2
+        self.requested_symbols: list[str] | None = None
+
+    def fetch_balance(self) -> dict:
+        return {
+            "USDT": {"free": 80, "total": 100},
+            "info": {
+                "totalMarginBalance": "90",
+                "totalMaintMargin": "54",
+            },
+        }
+
+    def fetch_positions(self) -> list[dict]:
+        raise AssertionError("risk monitoring must use Binance position-risk data")
+
+    def fetch_positions_risk(self, symbols: list[str]) -> list[dict]:
+        self.requested_symbols = symbols
+        return [
+            {
+                "symbol": "XRP/USDT:USDT",
+                "side": "short",
+                "contracts": 20,
+                "contractSize": 1,
+                "entryPrice": 0.5,
+                "markPrice": 0.7,
+                "unrealizedPnl": -4,
+                "leverage": 2,
+                "liquidationPrice": 0.75,
+                "initialMargin": 5,
+                "maintenanceMargin": 0.5,
+                "marginRatio": 0.1,
+                "percentage": -80,
+            }
+        ]
+
+
 def test_bithumb_quote_retries_a_transient_timeout():
     client = BithumbSpotClient.__new__(BithumbSpotClient)
     client.exchange = FlakyTickerExchange()
@@ -105,3 +144,19 @@ def test_binance_account_retries_twice_before_succeeding():
     assert account.usdt_total == 120
     assert client.exchange.balance_calls == 3
     assert sleep.call_count == 2
+
+
+def test_binance_account_exposes_liquidation_margin_and_roe_metrics():
+    client = BinanceFuturesClient.__new__(BinanceFuturesClient)
+    client.exchange = BinanceRiskPositionExchange()
+
+    account = client.fetch_account("XRP")
+
+    assert client.exchange.requested_symbols == ["XRP/USDT:USDT"]
+    assert account.margin_balance_usdt == 90
+    assert account.maintenance_margin_usdt == 54
+    assert account.margin_ratio_pct == 60
+    assert account.position.initial_margin_usdt == 5
+    assert account.position.maintenance_margin_usdt == 0.5
+    assert account.position.margin_ratio_pct == 10
+    assert account.position.short_roe_pct == -80

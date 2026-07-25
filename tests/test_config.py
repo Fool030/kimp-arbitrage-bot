@@ -51,6 +51,30 @@ class ConfigTests(unittest.TestCase):
             _validate(replace(config, risk=replace(config.risk, max_experiment_krw=0)))
         with self.assertRaises(ValueError):
             _validate(replace(config, trading=replace(config.trading, leverage=3)))
+        with self.assertRaisesRegex(ValueError, "force close < warning"):
+            _validate(
+                replace(
+                    config,
+                    risk=replace(
+                        config.risk,
+                        liquidation_force_close_distance_pct=25,
+                    ),
+                )
+            )
+        with self.assertRaisesRegex(ValueError, "warning < force close"):
+            _validate(
+                replace(
+                    config,
+                    risk=replace(config.risk, margin_ratio_warning_pct=90),
+                )
+            )
+        with self.assertRaisesRegex(ValueError, "force close < warning < 0"):
+            _validate(
+                replace(
+                    config,
+                    risk=replace(config.risk, short_roe_force_close_pct=-60),
+                )
+            )
 
     def test_telegram_credentials_are_loaded_from_environment(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
