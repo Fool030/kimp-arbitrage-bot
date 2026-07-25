@@ -40,10 +40,17 @@ class OpenExecution:
 class CloseExecution:
     live: bool
     closed_size: float
-    residual_size: float
+    spot_closed_size: float
+    short_closed_size: float
+    spot_residual_size: float
+    short_residual_size: float
     bithumb_fill_price: float
     binance_fill_price: float
     message: str
+
+    @property
+    def residual_size(self) -> float:
+        return max(self.spot_residual_size, self.short_residual_size)
 
 
 class Executor:
@@ -200,28 +207,35 @@ class Executor:
             return CloseExecution(
                 live=False,
                 closed_size=size,
-                residual_size=0.0,
+                spot_closed_size=size,
+                short_closed_size=size,
+                spot_residual_size=0.0,
+                short_residual_size=0.0,
                 bithumb_fill_price=snapshot.bithumb.bid,
                 binance_fill_price=snapshot.binance.ask,
                 message=f"Simulated hedge closed: {size:g} {snapshot.symbol}",
             )
 
         futures_fill = self.binance.close_short(snapshot.symbol, size)
-        closeable_size = min(futures_fill.filled_base, size)
-        if closeable_size <= 0:
+        short_closed_size = min(max(futures_fill.filled_base, 0.0), size)
+        if short_closed_size <= 0:
             raise ExecutionError("Binance reduce-only order did not close any contracts")
         try:
-            spot_fill = self.bithumb.place_market_sell(snapshot.symbol, closeable_size)
+            spot_fill = self.bithumb.place_market_sell(snapshot.symbol, short_closed_size)
         except Exception as exc:
             raise ExecutionError(
                 "Binance short was reduced, but the matching Bithumb spot sale failed; "
                 "manual attention is required"
             ) from exc
-        actually_closed = min(closeable_size, spot_fill.filled_base)
+        spot_closed_size = min(max(spot_fill.filled_base, 0.0), short_closed_size)
+        actually_closed = min(short_closed_size, spot_closed_size)
         return CloseExecution(
             live=True,
             closed_size=actually_closed,
-            residual_size=max(size - actually_closed, 0.0),
+            spot_closed_size=spot_closed_size,
+            short_closed_size=short_closed_size,
+            spot_residual_size=max(size - spot_closed_size, 0.0),
+            short_residual_size=max(size - short_closed_size, 0.0),
             bithumb_fill_price=spot_fill.average_price,
             binance_fill_price=futures_fill.average_price,
             message=f"Live hedge closed: {actually_closed:g} {snapshot.symbol}",

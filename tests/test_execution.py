@@ -37,6 +37,12 @@ class FakeBithumb:
         return OrderFill("spot-sell", amount, 700, amount * 700, "closed")
 
 
+class PartialSellBithumb(FakeBithumb):
+    def place_market_sell(self, symbol: str, amount: float):
+        self.sell_calls.append(amount)
+        return OrderFill("spot-sell", 4, 700, 4 * 700, "open")
+
+
 class FailingBinance:
     def base_amount_step(self, symbol: str) -> float:
         return 0.1
@@ -236,3 +242,17 @@ class ExecutionTests(unittest.TestCase):
             )
         self.assertEqual(len(bithumb.sell_calls), 1)
         self.assertEqual(len(binance.close_calls), 1)
+
+    def test_live_close_preserves_each_leg_actual_residual_size(self) -> None:
+        bithumb = PartialSellBithumb()
+        binance = OversizedFillBinance()
+        executor = Executor(bithumb, binance, live_trading=True)
+
+        result = executor.close_hedged_position(snapshot(), 10)
+
+        self.assertEqual(result.closed_size, 4)
+        self.assertEqual(result.spot_closed_size, 4)
+        self.assertEqual(result.short_closed_size, 10)
+        self.assertEqual(result.spot_residual_size, 6)
+        self.assertEqual(result.short_residual_size, 0)
+        self.assertEqual(result.residual_size, 6)

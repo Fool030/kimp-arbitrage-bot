@@ -894,13 +894,31 @@ class TradingService:
                 )
                 if result.residual_size > 0:
                     self._position.size = result.residual_size
-                    self._position.spot_size = result.residual_size
-                    self._position.short_size = result.residual_size
+                    self._position.spot_size = result.spot_residual_size
+                    self._position.short_size = result.short_residual_size
+                    tolerance = max(result.residual_size * 0.005, 0.000001)
+                    self._position.hedge_verified = (
+                        result.spot_residual_size + tolerance >= result.residual_size
+                        and result.short_residual_size + tolerance >= result.residual_size
+                    )
+                    if self._position.hedge_verified:
+                        self._clear_error("position_sync")
+                    else:
+                        self._set_automation_state(
+                            False,
+                            "부분 청산 후 양 거래소 잔여 수량 불일치",
+                        )
+                        self._record_error(
+                            "position_sync",
+                            "Close fills left unequal spot and short residuals; "
+                            "automation was stopped",
+                        )
                     if balance_after is not None:
                         self._position.set_balance_baseline(balance_after)
                     self.store.save(self._position)
                 else:
                     self._position.close()
+                    self._clear_error("position_sync")
                     self.store.clear()
                 try:
                     self.trade_log_store.append(trade_log)
@@ -1488,11 +1506,13 @@ class TradingService:
             "stop_loss": "손절 기준 도달",
             "liquidation_risk": "Binance 청산 위험 강제청산",
         }.get(reason, reason)
-        residual = (
-            f"부분 청산 / 잔여 {result.residual_size:g} {snapshot.symbol}"
-            if result.residual_size > 0
-            else "전량 청산"
-        )
+        residual = "부분 청산" if result.residual_size > 0 else "전량 청산"
+        residual_block = ""
+        if result.residual_size > 0:
+            residual_block = (
+                f"{self._html_line('Bithumb 현물 잔여', f'{result.spot_residual_size:g} {snapshot.symbol}')}\n"
+                f"{self._html_line('Binance 숏 잔여', f'{result.short_residual_size:g} {snapshot.symbol}')}\n"
+            )
         pnl_block = self._html_pre(
             f"현물         {pnl.spot_pnl_krw:+,.0f} KRW",
             (f"선물         {pnl.futures_pnl_krw:+,.0f} KRW  ({pnl.futures_pnl_usdt:+,.4f} USDT)"),
@@ -1526,7 +1546,8 @@ class TradingService:
             "🎯 <b>청산 결과</b>\n"
             f"{self._html_line('사유', reason_label)}\n"
             f"{self._html_line('상태', residual)}\n"
-            f"{self._html_line('청산 수량', f'{result.closed_size:g} {snapshot.symbol}')}\n\n"
+            f"{self._html_line('청산 수량', f'{result.closed_size:g} {snapshot.symbol}')}\n"
+            f"{residual_block}\n"
             f"{risk_block}"
             "📊 <b>김치 프리미엄</b>\n"
             f"{self._html_line('진입 → 청산 김프', f'{entry_kimp:+.3f}% → {close_kimp:+.3f}%')}\n\n"

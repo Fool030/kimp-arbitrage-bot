@@ -181,10 +181,30 @@ class LiveCloseExecutor:
         return CloseExecution(
             live=True,
             closed_size=size,
-            residual_size=0.0,
+            spot_closed_size=size,
+            short_closed_size=size,
+            spot_residual_size=0.0,
+            short_residual_size=0.0,
             bithumb_fill_price=704,
             binance_fill_price=0.501,
             message=f"Live hedge closed: {size:g} XRP",
+        )
+
+
+class AsymmetricCloseExecutor:
+    live_trading = True
+
+    def close_hedged_position(self, snapshot, size) -> CloseExecution:
+        return CloseExecution(
+            live=True,
+            closed_size=4,
+            spot_closed_size=4,
+            short_closed_size=10,
+            spot_residual_size=6,
+            short_residual_size=0,
+            bithumb_fill_price=704,
+            binance_fill_price=0.501,
+            message="Live hedge closed: 4 XRP",
         )
 
 
@@ -676,6 +696,64 @@ class ServiceTests(unittest.TestCase):
         )
         self.assertFalse(service.get_state()["position"]["is_open"])
 
+    def test_asymmetric_close_persists_actual_leg_residuals_when_account_lookup_fails(
+        self,
+    ) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            store = PositionStore(Path(temporary) / "position.json")
+            service = TradingService(
+                config,
+                bithumb=FailingAccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=store,
+                private_api_enabled=False,
+                notifier=notifier,
+            )
+            service._market = MarketSnapshot.now(
+                "XRP",
+                Quote(bid=0.5, ask=0.501, last=0.5005),
+                Quote(bid=704, ask=705, last=704.5),
+                Quote(bid=1400, ask=1400, last=1400),
+            )
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=10,
+                bithumb_price=705,
+                binance_price=0.501,
+                usd_krw=1400,
+                source="managed",
+                managed=True,
+            )
+            service._position = position
+            service.executor = AsymmetricCloseExecutor()
+            service.arm_session("ARM 10000 KRW")
+            service.set_automation(True)
+
+            service.close_managed_position(reason="close")
+            state = service.get_state()
+            persisted = store.load()
+
+        self.assertEqual(state["position"]["size"], 6)
+        self.assertEqual(state["position"]["spot_size"], 6)
+        self.assertEqual(state["position"]["short_size"], 0)
+        self.assertFalse(state["position"]["hedge_verified"])
+        self.assertIsNone(state["pnl"])
+        self.assertFalse(state["status"]["automation_enabled"])
+        self.assertIn("balance_snapshot", state["status"]["errors"])
+        self.assertIn("position_sync", state["status"]["errors"])
+        self.assertIsNotNone(persisted)
+        self.assertEqual(persisted.spot_size, 6)
+        self.assertEqual(persisted.short_size, 0)
+        message = next(message for message in notifier.messages if "hedge 청산" in message)
+        self.assertIn("Bithumb 현물 잔여", message)
+        self.assertIn("6 XRP", message)
+        self.assertIn("Binance 숏 잔여", message)
+        self.assertIn("0 XRP", message)
+
     def test_live_close_uses_total_account_balance_delta_for_profit_and_roe(self) -> None:
         config = default_config()
         config = replace(config, trading=replace(config.trading, live_trading=True))
@@ -794,6 +872,36 @@ class ServiceTests(unittest.TestCase):
             service.close_managed_position(reason="close")
 
             self.assertTrue(service.get_state()["status"]["automation_enabled"])
+
+    def test_symmetric_partial_close_keeps_hedge_verified_and_automation_enabled(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            service = simulated_managed_service(Path(temporary) / "position.json")
+            service.executor.close_hedged_position = Mock(
+                return_value=CloseExecution(
+                    live=False,
+                    closed_size=2,
+                    spot_closed_size=2,
+                    short_closed_size=2,
+                    spot_residual_size=2.9,
+                    short_residual_size=2.9,
+                    bithumb_fill_price=704,
+                    binance_fill_price=0.501,
+                    message="Simulated hedge closed: 2 XRP",
+                )
+            )
+            service.set_automation(True)
+
+            service.close_managed_position(reason="close")
+            state = service.get_state()
+
+        self.assertEqual(state["position"]["size"], 2.9)
+        self.assertEqual(state["position"]["spot_size"], 2.9)
+        self.assertEqual(state["position"]["short_size"], 2.9)
+        self.assertTrue(state["position"]["hedge_verified"])
+        self.assertTrue(state["status"]["automation_enabled"])
+        self.assertIsNotNone(state["pnl"])
 
     def test_estimated_fill_price_is_saved_as_a_managed_position(self) -> None:
         config = default_config()
