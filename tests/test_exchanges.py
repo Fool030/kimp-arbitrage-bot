@@ -96,6 +96,24 @@ class BinanceRiskPositionExchange(FlakyBinanceExchange):
         ]
 
 
+class BinanceOtherQuotePositionExchange:
+    def fetch_balance(self) -> dict:
+        return {
+            "USDT": {"free": 80, "total": 100},
+            "USDC": {"free": 40, "total": 50},
+        }
+
+    def fetch_positions(self) -> list[dict]:
+        return [
+            {
+                "symbol": "XRP/USDC:USDC",
+                "side": "short",
+                "contracts": 20,
+                "contractSize": 1,
+            }
+        ]
+
+
 def test_bithumb_quote_retries_a_transient_timeout():
     client = BithumbSpotClient.__new__(BithumbSpotClient)
     client.exchange = FlakyTickerExchange()
@@ -175,3 +193,16 @@ def test_binance_account_exposes_liquidation_margin_and_roe_metrics():
     assert account.position.maintenance_margin_usdt == 0.5
     assert account.position.margin_ratio_pct == 10
     assert account.position.short_roe_pct == -80
+
+
+def test_binance_account_ignores_same_asset_position_outside_usdt_market():
+    client = BinanceFuturesClient.__new__(BinanceFuturesClient)
+    client.exchange = BinanceOtherQuotePositionExchange()
+
+    account = client.fetch_account("XRP")
+
+    assert account.usdt_free == 80
+    assert account.usdt_total == 100
+    assert account.collateral_currency == "USDT"
+    assert account.position.side == "flat"
+    assert account.position.base_size == 0

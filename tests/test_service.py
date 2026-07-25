@@ -174,6 +174,21 @@ class FlatBalanceBinance(AccountBinance):
         return FuturesAccount(usdt_free=100, usdt_total=100)
 
 
+class OtherQuotePositionBinance(AccountBinance):
+    def fetch_account(self, symbol: str) -> FuturesAccount:
+        return FuturesAccount(
+            usdt_free=100,
+            usdt_total=110,
+            collateral_currency="USDC",
+            position=FuturesPosition(
+                market="XRP/USDC:USDC",
+                quote_currency="USDC",
+                side="short",
+                base_size=15,
+            ),
+        )
+
+
 class LiveCloseExecutor:
     live_trading = True
 
@@ -729,6 +744,7 @@ class ServiceTests(unittest.TestCase):
                 managed=True,
             )
             service._position = position
+            service._futures_account = AccountBinance().fetch_account("XRP")
             service.executor = AsymmetricCloseExecutor()
             service.arm_session("ARM 10000 KRW")
             service.set_automation(True)
@@ -792,6 +808,7 @@ class ServiceTests(unittest.TestCase):
                 )
             )
             service._position = position
+            service._futures_account = AccountBinance().fetch_account("XRP")
             service.executor = LiveCloseExecutor()
             service.arm_session("ARM 10000 KRW")
 
@@ -1191,6 +1208,71 @@ metadata:
             state = service.get_state()
             self.assertFalse(state["position"]["hedge_verified"])
             self.assertIn("position_sync", state["status"]["errors"])
+
+    def test_persisted_managed_position_rejects_short_outside_usdt_market(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            store = PositionStore(Path(temporary) / "position.json")
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=15,
+                bithumb_price=690,
+                binance_price=0.49,
+                usd_krw=1400,
+                source="managed",
+                managed=True,
+            )
+            store.save(position)
+            service = TradingService(
+                default_config(),
+                bithumb=AccountBithumb(),
+                binance=OtherQuotePositionBinance(),
+                fx=AccountFx(),
+                store=store,
+                private_api_enabled=True,
+            )
+
+            service.refresh_once()
+            state = service.get_state()
+
+            self.assertFalse(state["position"]["hedge_verified"])
+            self.assertEqual(state["position"]["short_size"], 0)
+            self.assertIn("position_sync", state["status"]["errors"])
+
+    def test_emergency_close_rejects_short_outside_usdt_market(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                bithumb=AccountBithumb(),
+                binance=OtherQuotePositionBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+            service._market = MarketSnapshot.now(
+                "XRP",
+                Quote(bid=0.5, ask=0.501, last=0.5005),
+                Quote(bid=704, ask=705, last=704.5),
+                Quote(bid=1400, ask=1400, last=1400),
+            )
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=15,
+                bithumb_price=690,
+                binance_price=0.49,
+                usd_krw=1400,
+                source="managed",
+                managed=True,
+            )
+            service._position = position
+            service._futures_account = OtherQuotePositionBinance().fetch_account("XRP")
+            service.executor = Mock()
+
+            with self.assertRaisesRegex(ServiceError, "expected USDT market"):
+                service.close_managed_position(reason="liquidation_risk", emergency=True)
+
+            service.executor.close_hedged_position.assert_not_called()
 
     def test_account_lookup_failure_does_not_report_a_false_position_mismatch(self) -> None:
         config = default_config()

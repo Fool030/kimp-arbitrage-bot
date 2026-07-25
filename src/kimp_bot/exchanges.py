@@ -391,28 +391,17 @@ class BinanceFuturesClient:
             if fetch_positions_risk is not None
             else self.exchange.fetch_positions()
         )
-        same_asset = [
-            item
-            for item in positions
-            if str(item.get("symbol") or "").upper().startswith(f"{symbol.upper()}/")
+        matching_market = [
+            item for item in positions if str(item.get("symbol") or "").upper() == market
         ]
-        parsed = [self._parse_position(item) for item in same_asset]
+        parsed = [self._parse_position(item) for item in matching_market]
         selected = next(
-            (
-                item
-                for item in parsed
-                if item.market == market and item.side == "short" and item.base_size > 0
-            ),
+            (item for item in parsed if item.side == "short" and item.base_size > 0),
             None,
         )
         if selected is None:
-            selected = next(
-                (item for item in parsed if item.side == "short" and item.base_size > 0),
-                None,
-            )
-        if selected is None:
-            selected = next((item for item in parsed if item.market == market), FuturesPosition())
-        collateral = balance.get(selected.quote_currency) or {}
+            selected = next(iter(parsed), FuturesPosition())
+        collateral = balance.get("USDT") or {}
         info = balance.get("info") if isinstance(balance.get("info"), dict) else {}
         margin_balance = _optional_number(info.get("totalMarginBalance"))
         maintenance_margin = _optional_number(info.get("totalMaintMargin"))
@@ -426,7 +415,7 @@ class BinanceFuturesClient:
         return FuturesAccount(
             usdt_free=_number(collateral.get("free")),
             usdt_total=_number(collateral.get("total")),
-            collateral_currency=selected.quote_currency,
+            collateral_currency="USDT",
             position=selected,
             margin_balance_usdt=margin_balance,
             maintenance_margin_usdt=maintenance_margin,

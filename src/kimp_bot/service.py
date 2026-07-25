@@ -348,9 +348,13 @@ class TradingService:
             return
         spot_size = self._spot_account.asset_total if self._spot_account else 0.0
         short_position = self._futures_account.position if self._futures_account else None
+        valid_short_market = self._is_usdt_futures_market(
+            self._futures_account,
+            snapshot.symbol,
+        )
         short_size = (
             short_position.base_size
-            if short_position is not None and short_position.side == "short"
+            if valid_short_market and short_position is not None and short_position.side == "short"
             else 0.0
         )
         matched_size = min(spot_size, short_size)
@@ -365,12 +369,15 @@ class TradingService:
             self._position.spot_size = spot_size
             self._position.short_size = short_size
             self._position.hedge_verified = matched_size > 0
-            if short_position:
-                self._position.foreign_quote_currency = short_position.quote_currency
+            self._position.foreign_quote_currency = "USDT"
             return
 
         average_buy = self._spot_account.average_buy_price_krw if self._spot_account else None
-        short_entry = short_position.entry_price_usdt if short_position else None
+        short_entry = (
+            short_position.entry_price_usdt
+            if valid_short_market and short_position is not None
+            else None
+        )
         # Exchange balances do not include the FX rate at the original entry time.
         entry_estimated = True
         external = PositionState(symbol=snapshot.symbol)
@@ -383,8 +390,12 @@ class TradingService:
             managed=False,
             entry_estimated=entry_estimated,
             hedge_verified=matched_size > 0,
-            foreign_quote_currency=(short_position.quote_currency if short_position else "USDT"),
-            leverage=(short_position.leverage if short_position else None),
+            foreign_quote_currency="USDT",
+            leverage=(
+                short_position.leverage
+                if valid_short_market and short_position is not None
+                else None
+            ),
         )
         external.spot_size = spot_size
         external.short_size = short_size
@@ -412,6 +423,21 @@ class TradingService:
             )
         self._position = external
 
+    @staticmethod
+    def _is_usdt_futures_market(
+        account: FuturesAccount | None,
+        symbol: str,
+    ) -> bool:
+        if account is None:
+            return False
+        position = account.position
+        return (
+            account.collateral_currency.upper() == "USDT"
+            and position.quote_currency.upper() == "USDT"
+            and position.market is not None
+            and position.market.upper() == BinanceFuturesClient.market_symbol(symbol)
+        )
+
     def _reconcile_managed_position(self) -> None:
         if self._position.source == "simulation":
             return
@@ -423,7 +449,15 @@ class TradingService:
             )
             return
         short_position = self._futures_account.position
-        actual_short = short_position.base_size if short_position.side == "short" else 0.0
+        valid_short_market = self._is_usdt_futures_market(
+            self._futures_account,
+            self._position.symbol,
+        )
+        actual_short = (
+            short_position.base_size
+            if valid_short_market and short_position.side == "short"
+            else 0.0
+        )
         actual_spot = self._spot_account.asset_total
         tolerance = max(self._position.size * 0.005, 0.000001)
         verified = (
@@ -433,7 +467,7 @@ class TradingService:
         self._position.spot_size = actual_spot
         self._position.short_size = actual_short
         self._position.hedge_verified = verified
-        self._position.foreign_quote_currency = short_position.quote_currency
+        self._position.foreign_quote_currency = "USDT"
         if verified:
             self._clear_error("position_sync")
         else:
@@ -453,7 +487,12 @@ class TradingService:
 
         account = self._futures_account
         position = account.position if account else None
-        if position is None or position.side != "short" or position.base_size <= 0:
+        if (
+            position is None
+            or not self._is_usdt_futures_market(account, snapshot.symbol)
+            or position.side != "short"
+            or position.base_size <= 0
+        ):
             self._liquidation_risk = None
             self._liquidation_risk_level = "safe"
             self._clear_error("liquidation_risk")
@@ -861,9 +900,21 @@ class TradingService:
                 and not emergency
             ):
                 raise ServiceError("Managed hedge is not verified on both exchanges")
+            if self.config.trading.live_trading and not self._is_usdt_futures_market(
+                self._futures_account,
+                self._position.symbol,
+            ):
+                raise ServiceError("Managed Binance hedge is not on the expected USDT market")
             snapshot = self._market
             size = self._position.size
-            if emergency and self._futures_account:
+            if (
+                emergency
+                and self._futures_account
+                and self._is_usdt_futures_market(
+                    self._futures_account,
+                    self._position.symbol,
+                )
+            ):
                 actual_short = self._futures_account.position
                 if actual_short.side == "short" and actual_short.base_size > 0:
                     size = min(size, actual_short.base_size)
