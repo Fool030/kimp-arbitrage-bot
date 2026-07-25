@@ -1,25 +1,9 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import vm from 'node:vm';
-
-const dashboardSource = readFileSync(
-  new URL('../src/kimp_bot/static/index.html', import.meta.url),
-  'utf8',
-);
-const helperStart = dashboardSource.indexOf('    function localDateKey');
-const helperEnd = dashboardSource.indexOf('    function configurePerformanceControls');
-assert.notEqual(helperStart, -1);
-assert.notEqual(helperEnd, -1);
-
-const context = {};
-vm.createContext(context);
-vm.runInContext(
-  `${dashboardSource.slice(helperStart, helperEnd)}
-   this.performanceChart = {buildPerformanceChartSeries, localDateKey};`,
-  context,
-);
-const {buildPerformanceChartSeries, localDateKey} = context.performanceChart;
+import {
+  buildPerformanceChartSeries,
+  localDateKey,
+} from '../src/kimp_bot/static/performance-model.mjs';
 
 function point(timestamp, profit, roe) {
   return {

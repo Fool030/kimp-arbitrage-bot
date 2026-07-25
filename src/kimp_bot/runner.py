@@ -8,13 +8,13 @@ from kimp_bot.service import TradingService
 
 
 class BotRunner:
-    """Compatibility facade for scripts that used the original console runner."""
+    """Legacy console interface for observation-only strategy signals."""
 
     def __init__(self, config: AppConfig) -> None:
         self.service = TradingService(config)
 
     def tick(self) -> tuple[MarketSnapshot, Action, str]:
-        snapshot = self.service.poll_once(evaluate=False)
+        snapshot = self.service.refresh_once()
         state = self.service.get_state()
         action = Action(state["status"]["last_action"])
         errors = state["status"]["errors"]

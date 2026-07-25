@@ -12,13 +12,7 @@ trading:
   estimated_fee_bps_per_leg: 4
   auto_trade: false
   live_trading: true
-exchanges:
-  binance:
-    market_type: swap
-  bithumb:
-    market_type: spot
 risk:
-  require_session_arm: true
   max_experiment_krw: 4150000
   max_daily_entries: 3
   min_krw_balance: 5000

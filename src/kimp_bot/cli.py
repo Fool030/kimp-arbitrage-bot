@@ -23,7 +23,7 @@ def main() -> None:
 
     if args.once:
         service = TradingService(load_config(args.config))
-        service.poll_once(evaluate=False)
+        service.refresh_once()
         print(json.dumps(service.get_state(), indent=2, ensure_ascii=False))
         return
 

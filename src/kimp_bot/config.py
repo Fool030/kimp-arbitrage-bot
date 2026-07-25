@@ -32,7 +32,6 @@ class TradingConfig:
 
 @dataclass(frozen=True)
 class RiskConfig:
-    require_session_arm: bool = True
     max_experiment_krw: float = DEFAULT_MAX_EXPERIMENT_KRW
     max_daily_entries: int = 3
     min_krw_balance: float = 5_000.0
@@ -60,8 +59,6 @@ class AppConfig:
     trading: TradingConfig
     risk: RiskConfig
     telegram: TelegramConfig = TelegramConfig()
-    binance_market_type: str = "swap"
-    bithumb_market_type: str = "spot"
 
 
 def default_config() -> AppConfig:
@@ -74,6 +71,25 @@ def _mapping(value: object, name: str) -> dict:
     if not isinstance(value, dict):
         raise ValueError(f"{name} must be a mapping")
     return value
+
+
+def _validate_fixed_execution_settings(root: dict, risk: dict) -> None:
+    if "require_session_arm" in risk and risk["require_session_arm"] is not True:
+        raise ValueError(
+            "risk.require_session_arm is no longer configurable; "
+            "live trading always requires a session arm"
+        )
+
+    exchanges = _mapping(root.get("exchanges"), "exchanges")
+    for venue_name, expected_market_type in (("binance", "swap"), ("bithumb", "spot")):
+        venue = _mapping(exchanges.get(venue_name), f"exchanges.{venue_name}")
+        configured_market_type = venue.get("market_type")
+        if configured_market_type is not None and (
+            str(configured_market_type).strip().lower() != expected_market_type
+        ):
+            raise ValueError(
+                f"exchanges.{venue_name}.market_type is fixed to {expected_market_type}"
+            )
 
 
 def _validate(config: AppConfig) -> AppConfig:
@@ -129,6 +145,24 @@ def save_config_changes(
     raw = dict(_mapping(raw or {}, "root"))
     trading = dict(_mapping(raw.get("trading"), "trading"))
     risk = dict(_mapping(raw.get("risk"), "risk"))
+    risk.pop("require_session_arm", None)
+    exchanges = raw.get("exchanges")
+    if isinstance(exchanges, dict):
+        remaining_exchanges = dict(exchanges)
+        for venue_name in ("binance", "bithumb"):
+            venue = remaining_exchanges.get(venue_name)
+            if not isinstance(venue, dict):
+                continue
+            remaining_venue = dict(venue)
+            remaining_venue.pop("market_type", None)
+            if remaining_venue:
+                remaining_exchanges[venue_name] = remaining_venue
+            else:
+                remaining_exchanges.pop(venue_name, None)
+        if remaining_exchanges:
+            raw["exchanges"] = remaining_exchanges
+        else:
+            raw.pop("exchanges", None)
 
     for field_name in changed_fields:
         if field_name == "max_experiment_krw":
@@ -169,10 +203,7 @@ def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:
     raw = _mapping(raw or {}, "root")
     trading = _mapping(raw.get("trading"), "trading")
     risk = _mapping(raw.get("risk"), "risk")
-    exchanges = _mapping(raw.get("exchanges"), "exchanges")
-    binance = _mapping(exchanges.get("binance"), "exchanges.binance")
-    bithumb = _mapping(exchanges.get("bithumb"), "exchanges.bithumb")
-
+    _validate_fixed_execution_settings(raw, risk)
     requested_live = bool(trading.get("live_trading", defaults.trading.live_trading))
     live_enabled = requested_live and os.getenv("KIMP_LIVE_TRADING", "").lower() == "true"
     telegram_bot_token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -224,9 +255,6 @@ def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:
             live_trading=live_enabled,
         ),
         risk=RiskConfig(
-            require_session_arm=bool(
-                risk.get("require_session_arm", defaults.risk.require_session_arm)
-            ),
             max_experiment_krw=float(
                 risk.get("max_experiment_krw", defaults.risk.max_experiment_krw)
             ),
@@ -274,7 +302,5 @@ def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:
             bot_token=telegram_bot_token,
             chat_id=telegram_chat_id,
         ),
-        binance_market_type=str(binance.get("market_type", defaults.binance_market_type)),
-        bithumb_market_type=str(bithumb.get("market_type", defaults.bithumb_market_type)),
     )
     return _validate(config)

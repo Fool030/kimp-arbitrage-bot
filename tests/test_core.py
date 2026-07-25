@@ -36,7 +36,15 @@ class CoreTests(unittest.TestCase):
             exit_kimp_above_pct=2.0,
             stop_loss_kimp_below_pct=0.2,
         )
-        self.assertEqual(decide_action(0.9, False, thresholds), Action.OPEN)
+        self.assertEqual(
+            decide_action(
+                entry_kimp_pct=0.9,
+                exit_kimp_pct=4.0,
+                has_open_position=False,
+                thresholds=thresholds,
+            ),
+            Action.OPEN,
+        )
 
     def test_decide_close_when_kimp_reaches_target(self) -> None:
         thresholds = StrategyThresholds(
@@ -44,7 +52,15 @@ class CoreTests(unittest.TestCase):
             exit_kimp_above_pct=2.0,
             stop_loss_kimp_below_pct=0.2,
         )
-        self.assertEqual(decide_action(2.1, True, thresholds), Action.CLOSE)
+        self.assertEqual(
+            decide_action(
+                entry_kimp_pct=-3.0,
+                exit_kimp_pct=2.1,
+                has_open_position=True,
+                thresholds=thresholds,
+            ),
+            Action.CLOSE,
+        )
 
     def test_decide_stop_loss_when_kimp_falls_after_entry(self) -> None:
         thresholds = StrategyThresholds(
@@ -52,7 +68,15 @@ class CoreTests(unittest.TestCase):
             exit_kimp_above_pct=2.0,
             stop_loss_kimp_below_pct=0.2,
         )
-        self.assertEqual(decide_action(0.1, True, thresholds), Action.STOP_LOSS)
+        self.assertEqual(
+            decide_action(
+                entry_kimp_pct=4.0,
+                exit_kimp_pct=0.1,
+                has_open_position=True,
+                thresholds=thresholds,
+            ),
+            Action.STOP_LOSS,
+        )
 
     def test_pnl_attribution_reconciles_to_gross_pnl(self) -> None:
         pnl = calculate_pnl(
@@ -75,8 +99,55 @@ class CoreTests(unittest.TestCase):
             exit_kimp_above_pct=1.5,
             stop_loss_kimp_below_pct=-1.5,
         )
-        self.assertEqual(decide_action(-0.1, 0.2, False, thresholds), Action.OPEN)
-        self.assertEqual(decide_action(0.4, 1.6, True, thresholds), Action.CLOSE)
+        self.assertEqual(
+            decide_action(-0.1, 0.2, False, thresholds),
+            Action.OPEN,
+        )
+        self.assertEqual(
+            decide_action(
+                entry_kimp_pct=0.4,
+                exit_kimp_pct=1.6,
+                has_open_position=True,
+                thresholds=thresholds,
+            ),
+            Action.CLOSE,
+        )
+
+    def test_strategy_can_hold_or_ignore_a_disabled_stop_loss(self) -> None:
+        thresholds = StrategyThresholds(
+            entry_kimp_below_pct=0.0,
+            exit_kimp_above_pct=1.5,
+            stop_loss_kimp_below_pct=-1.5,
+            stop_loss_enabled=False,
+        )
+        self.assertEqual(
+            decide_action(
+                entry_kimp_pct=0.1,
+                exit_kimp_pct=-2.0,
+                has_open_position=False,
+                thresholds=thresholds,
+            ),
+            Action.HOLD,
+        )
+        self.assertEqual(
+            decide_action(
+                entry_kimp_pct=-2.0,
+                exit_kimp_pct=-2.0,
+                has_open_position=True,
+                thresholds=thresholds,
+            ),
+            Action.HOLD,
+        )
+
+    def test_strategy_threshold_boundaries_are_inclusive(self) -> None:
+        thresholds = StrategyThresholds(
+            entry_kimp_below_pct=1.0,
+            exit_kimp_above_pct=2.0,
+            stop_loss_kimp_below_pct=0.2,
+        )
+        self.assertEqual(decide_action(1.0, 3.0, False, thresholds), Action.OPEN)
+        self.assertEqual(decide_action(3.0, 0.2, True, thresholds), Action.STOP_LOSS)
+        self.assertEqual(decide_action(0.0, 2.0, True, thresholds), Action.CLOSE)
 
     def test_kimp_uses_usd_fx_not_bithumb_usdt_price(self) -> None:
         snapshot = MarketSnapshot.now(

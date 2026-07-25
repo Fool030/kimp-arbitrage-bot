@@ -149,9 +149,7 @@ class BithumbSpotClient:
         return f"{symbol.upper()}/KRW"
 
     def fetch_quote(self, symbol: str) -> Quote:
-        ticker = _retry_read(
-            lambda: self.exchange.fetch_ticker(self.market_symbol(symbol))
-        )
+        ticker = _retry_read(lambda: self.exchange.fetch_ticker(self.market_symbol(symbol)))
         return _quote_from_ticker(ticker)
 
     def fetch_usdt_krw_quote(self) -> Quote:
@@ -378,9 +376,7 @@ class BinanceFuturesClient:
         return f"{symbol.upper()}/USDT:USDT"
 
     def fetch_quote(self, symbol: str) -> Quote:
-        ticker = _retry_read(
-            lambda: self.exchange.fetch_ticker(self.market_symbol(symbol))
-        )
+        ticker = _retry_read(lambda: self.exchange.fetch_ticker(self.market_symbol(symbol)))
         return _quote_from_ticker(ticker)
 
     def fetch_account(self, symbol: str) -> FuturesAccount:

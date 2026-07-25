@@ -5,6 +5,7 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -292,6 +293,151 @@ def simulated_managed_service(
 
 
 class ServiceTests(unittest.TestCase):
+    def test_poll_once_compatibility_adapter_delegates_with_a_warning(self) -> None:
+        service = TradingService.__new__(TradingService)
+        run_result = object()
+        refresh_result = object()
+        service.run_cycle = Mock(return_value=run_result)
+        service.refresh_once = Mock(return_value=refresh_result)
+
+        with self.assertWarns(DeprecationWarning):
+            self.assertIs(service.poll_once(), run_result)
+        with self.assertWarns(DeprecationWarning):
+            self.assertIs(service.poll_once(evaluate=False), refresh_result)
+
+        service.run_cycle.assert_called_once_with()
+        service.refresh_once.assert_called_once_with()
+
+    def test_refresh_updates_signal_without_orders_and_run_cycle_can_execute(self) -> None:
+        config = default_config()
+        config = replace(
+            config,
+            trading=replace(
+                config.trading,
+                entry_kimp_below_pct=1.0,
+                auto_trade=True,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+
+            service.refresh_once()
+            refreshed = service.get_state()
+            self.assertEqual(refreshed["status"]["last_action"], "open")
+            self.assertFalse(refreshed["position"]["is_open"])
+
+            service.run_cycle()
+            executed = service.get_state()
+            self.assertEqual(executed["status"]["last_action"], "open")
+            self.assertTrue(executed["position"]["is_open"])
+
+    def test_automatic_stop_loss_preserves_the_stop_loss_action(self) -> None:
+        config = default_config()
+        config = replace(
+            config,
+            trading=replace(
+                config.trading,
+                auto_trade=True,
+                entry_kimp_below_pct=1.0,
+                stop_loss_kimp_below_pct=0.5,
+            ),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            store = PositionStore(Path(temporary) / "position.json")
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=4.9,
+                bithumb_price=705,
+                binance_price=0.501,
+                usd_krw=1400,
+                source="simulation",
+                managed=True,
+            )
+            service = TradingService(
+                config,
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=store,
+                private_api_enabled=False,
+            )
+            service._position = position
+
+            service.run_cycle()
+            state = service.get_state()
+            logs = service.get_trade_logs()
+
+        self.assertEqual(state["status"]["last_action"], "stop_loss")
+        self.assertFalse(state["position"]["is_open"])
+        self.assertEqual(logs[0]["close_reason"], "stop_loss")
+
+    def test_refresh_replaces_a_stale_strategy_signal(self) -> None:
+        config = default_config()
+        config = replace(
+            config,
+            trading=replace(config.trading, entry_kimp_below_pct=1.0),
+        )
+        bithumb = AccountBithumb()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                bithumb=bithumb,
+                binance=AccountBinance(),
+                fx=AccountFx(),
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+            service.refresh_once()
+            self.assertEqual(service.get_state()["status"]["last_action"], "open")
+
+            def fetch_high_quote(symbol: str) -> Quote:
+                return Quote(bid=799, ask=800, last=799.5)
+
+            bithumb.fetch_quote = fetch_high_quote
+            service.refresh_once()
+            self.assertEqual(service.get_state()["status"]["last_action"], "hold")
+
+    def test_live_automation_and_regular_orders_require_session_arm(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+            service._market = MarketSnapshot.now(
+                "XRP",
+                Quote(bid=0.5, ask=0.501, last=0.5005),
+                Quote(bid=704, ask=705, last=704.5),
+                Quote(bid=1400, ask=1400, last=1400),
+            )
+
+            with self.assertRaisesRegex(ServiceError, "Arm the live session"):
+                service.set_automation(True)
+            with self.assertRaisesRegex(ServiceError, "Live session is not armed"):
+                service.open_managed_position()
+
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=4.9,
+                bithumb_price=705,
+                binance_price=0.501,
+                usd_krw=1400,
+                source="managed",
+                managed=True,
+            )
+            service._position = position
+            with self.assertRaisesRegex(ServiceError, "Live session is not armed"):
+                service.close_managed_position()
+
     def test_liquidation_warning_is_sent_only_when_entering_the_risk_zone(self) -> None:
         notifier = RecordingNotifier()
         with tempfile.TemporaryDirectory() as temporary:
@@ -305,8 +451,8 @@ class ServiceTests(unittest.TestCase):
                 notifier=notifier,
             )
 
-            service.poll_once(evaluate=False)
-            service.poll_once(evaluate=False)
+            service.refresh_once()
+            service.refresh_once()
             state = service.get_state()
 
         warnings = [message for message in notifier.messages if "Binance 청산 위험 경고" in message]
@@ -348,7 +494,12 @@ class ServiceTests(unittest.TestCase):
             service.executor = LiveCloseExecutor()
             self.assertFalse(service.get_state()["status"]["session_armed"])
 
-            service.poll_once(evaluate=False)
+            service.refresh_once()
+            observed = service.get_state()
+            self.assertTrue(observed["position"]["is_open"])
+            self.assertEqual(service.get_trade_logs(), [])
+
+            service.run_cycle()
             state = service.get_state()
             logs = service.get_trade_logs()
 
@@ -388,7 +539,7 @@ class ServiceTests(unittest.TestCase):
             )
             service.executor = LiveCloseExecutor()
 
-            service.poll_once(evaluate=False)
+            service.refresh_once()
             state = service.get_state()
 
         self.assertTrue(state["position"]["is_open"])
@@ -428,8 +579,8 @@ class ServiceTests(unittest.TestCase):
             service.set_automation(True)
             service._last_hourly_notification_at = time.monotonic() - 3601
 
-            service.poll_once(evaluate=False)
-            service.poll_once(evaluate=False)
+            service.refresh_once()
+            service.refresh_once()
 
         hourly = [message for message in notifier.messages if "1시간 리포트" in message]
         self.assertEqual(len(hourly), 1)
@@ -548,9 +699,9 @@ class ServiceTests(unittest.TestCase):
             )
 
             with self.assertRaisesRegex(RuntimeError, "quote feed unavailable"):
-                service.poll_once(evaluate=False)
+                service.refresh_once()
             with self.assertRaisesRegex(RuntimeError, "quote feed unavailable"):
-                service.poll_once(evaluate=False)
+                service.refresh_once()
 
         errors = [message for message in notifier.messages if "KIMP bot 오류" in message]
         self.assertEqual(len(errors), 1)
@@ -784,14 +935,23 @@ risk:
   live_trading: true
 risk:
   max_experiment_krw: 10000
+  require_session_arm: true
 exchanges:
   binance:
     market_type: swap
+  bithumb:
+    market_type: spot
+metadata:
+  owner: local
 """,
                 encoding="utf-8",
             )
+            initial = load_config(config_path)
+            self.assertFalse(hasattr(initial.risk, "require_session_arm"))
+            self.assertFalse(hasattr(initial, "binance_market_type"))
+            self.assertFalse(hasattr(initial, "bithumb_market_type"))
             service = TradingService(
-                load_config(config_path),
+                initial,
                 store=PositionStore(Path(temporary) / "position.json"),
                 config_path=config_path,
                 private_api_enabled=False,
@@ -804,7 +964,9 @@ exchanges:
         self.assertEqual(reloaded.risk.max_experiment_krw, 12_000)
         self.assertEqual(reloaded.trading.order_amount_krw, 12_000)
         self.assertIn("live_trading: true", saved)
-        self.assertIn("market_type: swap", saved)
+        self.assertIn("owner: local", saved)
+        self.assertNotIn("require_session_arm", saved)
+        self.assertNotIn("market_type", saved)
         self.assertNotIn("TELEGRAM_BOT_TOKEN", saved)
 
     def test_existing_account_hedge_is_detected_and_observe_only(self) -> None:
@@ -819,7 +981,7 @@ exchanges:
                 store=PositionStore(Path(temporary) / "position.json"),
                 private_api_enabled=True,
             )
-            service.poll_once(evaluate=False)
+            service.refresh_once()
             first = service.get_state()
             self.assertEqual(first["position"]["source"], "external")
             self.assertFalse(first["position"]["managed"])
@@ -828,7 +990,7 @@ exchanges:
             entry_fx = first["position"]["entry_usd_krw"]
 
             fx.rate = 1410
-            service.poll_once(evaluate=False)
+            service.refresh_once()
             second = service.get_state()
             self.assertEqual(second["position"]["entry_usd_krw"], entry_fx)
             self.assertIsNotNone(second["pnl"])
@@ -848,7 +1010,7 @@ exchanges:
                 store=PositionStore(Path(temporary) / "position.json"),
                 private_api_enabled=False,
             )
-            service.poll_once(evaluate=False)
+            service.refresh_once()
             self.assertIsNotNone(service.get_state()["market"])
             service.update_settings({"symbol": "BTC"})
             self.assertIsNone(service.get_state()["market"])
@@ -876,7 +1038,7 @@ exchanges:
                 store=store,
                 private_api_enabled=True,
             )
-            service.poll_once(evaluate=False)
+            service.refresh_once()
             state = service.get_state()
             self.assertFalse(state["position"]["hedge_verified"])
             self.assertIn("position_sync", state["status"]["errors"])
@@ -914,7 +1076,7 @@ exchanges:
                 notifier=notifier,
             )
 
-            service.poll_once()
+            service.run_cycle()
             state = service.get_state()
 
         self.assertTrue(state["position"]["hedge_verified"])
@@ -939,7 +1101,7 @@ exchanges:
             )
             service._trade_in_progress = True
 
-            service.poll_once(evaluate=False)
+            service.refresh_once()
             state = service.get_state()
 
         self.assertFalse(state["position"]["is_open"])
@@ -962,7 +1124,7 @@ exchanges:
             first._acquire_instance_lock()
             try:
                 with self.assertRaisesRegex(ServiceError, "Another KIMP bot instance"):
-                    second.poll_once(evaluate=False)
+                    second.refresh_once()
             finally:
                 first._release_instance_lock()
 

@@ -108,6 +108,21 @@ def test_bithumb_quote_retries_a_transient_timeout():
     assert sleep.call_count == 2
 
 
+def test_exchange_clients_use_the_fixed_spot_and_perpetual_markets():
+    with (
+        patch("kimp_bot.exchanges.ccxt.bithumb") as bithumb_factory,
+        patch("kimp_bot.exchanges.ccxt.binanceusdm") as binance_factory,
+    ):
+        BithumbSpotClient()
+        BinanceFuturesClient()
+
+    assert BithumbSpotClient.market_symbol("xrp") == "XRP/KRW"
+    assert BinanceFuturesClient.market_symbol("xrp") == "XRP/USDT:USDT"
+    bithumb_factory.assert_called_once()
+    binance_options = binance_factory.call_args.args[0]["options"]
+    assert binance_options["defaultType"] == "swap"
+
+
 def test_bithumb_account_retries_a_transient_timeout():
     client = BithumbSpotClient.__new__(BithumbSpotClient)
     client.private_v2 = FlakyPrivateClient()

@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import threading
 import time
+import warnings
 from typing import Any, TextIO
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -171,7 +172,7 @@ class TradingService:
         while not self._stop_event.is_set():
             started = time.monotonic()
             try:
-                self.poll_once()
+                self.run_cycle()
             except Exception as exc:
                 with self._lock:
                     already_reported = self._safe_error(exc) in self._errors.values()
@@ -181,7 +182,27 @@ class TradingService:
             delay = max(self.settings.poll_interval_seconds - elapsed, 0.2)
             self._stop_event.wait(delay)
 
+    def run_cycle(self) -> MarketSnapshot:
+        """Refresh state, evaluate the strategy, and allow configured order execution."""
+
+        return self._poll_once_with_lock(allow_orders=True)
+
+    def refresh_once(self) -> MarketSnapshot:
+        """Refresh state and strategy signals without placing orders."""
+
+        return self._poll_once_with_lock(allow_orders=False)
+
     def poll_once(self, *, evaluate: bool = True) -> MarketSnapshot:
+        """Deprecated compatibility wrapper; use run_cycle or refresh_once."""
+
+        warnings.warn(
+            "poll_once() is deprecated; use run_cycle() or refresh_once()",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.run_cycle() if evaluate else self.refresh_once()
+
+    def _poll_once_with_lock(self, *, allow_orders: bool) -> MarketSnapshot:
         with self._poll_lock:
             temporary_instance_lock = False
             with self._lock:
@@ -189,13 +210,13 @@ class TradingService:
                     self._acquire_instance_lock()
                     temporary_instance_lock = True
             try:
-                return self._poll_once(evaluate=evaluate)
+                return self._poll_once(allow_orders=allow_orders)
             finally:
                 if temporary_instance_lock:
                     with self._lock:
                         self._release_instance_lock()
 
-    def _poll_once(self, *, evaluate: bool) -> MarketSnapshot:
+    def _poll_once(self, *, allow_orders: bool) -> MarketSnapshot:
         symbol = self.settings.symbol
         try:
             binance_quote = self.binance.fetch_quote(symbol)
@@ -252,10 +273,16 @@ class TradingService:
             else:
                 if accounts_refreshed:
                     self._reconcile_external_position(snapshot)
-                risk_action_taken = self._monitor_liquidation_risk(snapshot)
-                if accounts_refreshed and evaluate and not risk_action_taken:
-                    self._evaluate_strategy(snapshot)
-                elif not accounts_refreshed:
+                risk_blocks_strategy = self._monitor_liquidation_risk(
+                    snapshot,
+                    allow_orders=allow_orders,
+                )
+                if accounts_refreshed and not risk_blocks_strategy:
+                    self._evaluate_strategy(
+                        snapshot,
+                        allow_orders=allow_orders,
+                    )
+                else:
                     self._last_action = Action.HOLD
             self._clear_error("system")
             self._maybe_send_hourly_status(snapshot)
@@ -416,7 +443,14 @@ class TradingService:
                 "Managed hedge differs from exchange balances; automation was stopped",
             )
 
-    def _monitor_liquidation_risk(self, snapshot: MarketSnapshot) -> bool:
+    def _monitor_liquidation_risk(
+        self,
+        snapshot: MarketSnapshot,
+        *,
+        allow_orders: bool,
+    ) -> bool:
+        """Update liquidation risk and report whether strategy handling must stop."""
+
         account = self._futures_account
         position = account.position if account else None
         if position is None or position.side != "short" or position.base_size <= 0:
@@ -495,6 +529,20 @@ class TradingService:
                 )
             return True
 
+        if not allow_orders:
+            if previous_level != "critical":
+                self._add_activity(
+                    "Binance risk",
+                    "Critical managed position detected during an observation-only refresh",
+                )
+                self._notify(
+                    self._format_liquidation_risk_notification(
+                        risk,
+                        "관찰 전용 갱신에서는 주문하지 않습니다.",
+                    )
+                )
+            return True
+
         if self._automation_enabled:
             self._automation_enabled = False
             self._last_hourly_notification_at = None
@@ -522,14 +570,21 @@ class TradingService:
             stop_loss_enabled=self.settings.stop_loss_enabled,
         )
 
-    def _evaluate_strategy(self, snapshot: MarketSnapshot) -> None:
+    def _evaluate_strategy(
+        self,
+        snapshot: MarketSnapshot,
+        *,
+        allow_orders: bool,
+    ) -> None:
         has_position = self._position.is_open
         self._last_action = decide_action(
-            snapshot.entry_kimp_pct,
-            snapshot.exit_kimp_pct,
-            has_position,
-            self._thresholds(),
+            entry_kimp_pct=snapshot.entry_kimp_pct,
+            exit_kimp_pct=snapshot.exit_kimp_pct,
+            has_open_position=has_position,
+            thresholds=self._thresholds(),
         )
+        if not allow_orders:
+            return
         if not self._automation_enabled or self._trade_in_progress:
             return
         if self.config.trading.live_trading and not self._session_armed:
@@ -853,7 +908,9 @@ class TradingService:
                 except Exception as exc:
                     self._record_error("trade_log", exc)
                     self._add_activity("Trade log", f"Save failed: {self._safe_error(exc)}")
-                self._last_action = Action.CLOSE
+                self._last_action = (
+                    Action.STOP_LOSS if reason == Action.STOP_LOSS.value else Action.CLOSE
+                )
                 self._clear_error("execution")
                 self._add_activity("Trade", f"{result.message} · {reason}")
                 self._notify(

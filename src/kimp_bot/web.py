@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 import uvicorn
 
 from kimp_bot.config import load_config
@@ -29,6 +30,7 @@ def create_app(config_path: str | Path = "config/settings.yaml") -> FastAPI:
 
     app = FastAPI(title="Parallax — Market-Neutral Basis", lifespan=lifespan)
     app.state.trading_service = service
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard() -> HTMLResponse:
@@ -56,7 +58,7 @@ def create_app(config_path: str | Path = "config/settings.yaml") -> FastAPI:
     @app.post("/api/refresh")
     def refresh() -> dict[str, Any]:
         try:
-            service.poll_once(evaluate=False)
+            service.refresh_once()
             return service.get_state()
         except Exception as exc:
             raise _http_error(exc) from exc

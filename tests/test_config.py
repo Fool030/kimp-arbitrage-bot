@@ -24,6 +24,9 @@ class ConfigTests(unittest.TestCase):
             config.risk.max_experiment_krw,
         )
         self.assertFalse(config.trading.live_trading)
+        self.assertFalse(hasattr(config.risk, "require_session_arm"))
+        self.assertFalse(hasattr(config, "binance_market_type"))
+        self.assertFalse(hasattr(config, "bithumb_market_type"))
 
     def test_cap_is_configurable_but_order_cannot_exceed_it(self) -> None:
         config = default_config()
@@ -98,3 +101,26 @@ class ConfigTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "must be configured together"):
                     load_config(missing_config)
+
+    def test_removed_execution_settings_cannot_weaken_fixed_safety_rules(self) -> None:
+        invalid_settings = (
+            (
+                "risk:\n  require_session_arm: false\n",
+                "always requires a session arm",
+            ),
+            (
+                "exchanges:\n  binance:\n    market_type: spot\n",
+                "binance.market_type is fixed to swap",
+            ),
+            (
+                "exchanges:\n  bithumb:\n    market_type: swap\n",
+                "bithumb.market_type is fixed to spot",
+            ),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            config_path = Path(temporary) / "settings.yaml"
+            for payload, error in invalid_settings:
+                with self.subTest(payload=payload):
+                    config_path.write_text(payload, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, error):
+                        load_config(config_path)
