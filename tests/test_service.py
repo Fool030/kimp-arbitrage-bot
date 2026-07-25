@@ -13,7 +13,7 @@ from kimp_bot.config import default_config, load_config
 from kimp_bot.core import MarketSnapshot, Quote
 from kimp_bot.execution import CloseExecution, OpenExecution
 from kimp_bot.exchanges import FuturesAccount, FuturesPosition, SpotAccount
-from kimp_bot.fx import FxRate
+from kimp_bot.fx import FxRate, FxUnavailable
 from kimp_bot.risk import OpenOrderPlan
 from kimp_bot.service import ServiceError, TradingService
 from kimp_bot.state import AccountEquitySnapshot, PositionState, PositionStore
@@ -77,6 +77,17 @@ class AccountFx:
             source="Test USD/KRW",
             as_of=datetime.now(timezone.utc),
         )
+
+
+class RecoveringFx(AccountFx):
+    def __init__(self, rate: float = 1400.0) -> None:
+        super().__init__(rate)
+        self.available = False
+
+    def fetch_usd_krw(self) -> FxRate:
+        if not self.available:
+            raise FxUnavailable("USD/KRW sources unavailable")
+        return super().fetch_usd_krw()
 
 
 class EstimatedOpenExecutor:
@@ -307,6 +318,36 @@ class ServiceTests(unittest.TestCase):
 
         service.run_cycle.assert_called_once_with()
         service.refresh_once.assert_called_once_with()
+
+    def test_fx_failure_blocks_strategy_until_rate_recovers(self) -> None:
+        fx = RecoveringFx()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                default_config(),
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=fx,
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+                notifier=RecordingNotifier(),
+            )
+            service._evaluate_strategy = Mock()
+
+            with self.assertRaisesRegex(FxUnavailable, "sources unavailable"):
+                service.run_cycle()
+
+            failed = service.get_state()
+            self.assertIn("fx", failed["status"]["errors"])
+            self.assertFalse(failed["status"]["connected"])
+            service._evaluate_strategy.assert_not_called()
+
+            fx.available = True
+            service.run_cycle()
+
+            recovered = service.get_state()
+            self.assertNotIn("fx", recovered["status"]["errors"])
+            self.assertTrue(recovered["status"]["connected"])
+            service._evaluate_strategy.assert_called_once()
 
     def test_refresh_updates_signal_without_orders_and_run_cycle_can_execute(self) -> None:
         config = default_config()
