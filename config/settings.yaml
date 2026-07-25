@@ -1,6 +1,6 @@
 trading:
   symbol: XRP
-  order_amount_krw: 4183034
+  order_amount_krw: 4150000
   poll_interval_seconds: 3
   entry_kimp_below_pct: 0
   exit_kimp_above_pct: 1.5
@@ -19,7 +19,7 @@ exchanges:
     market_type: spot
 risk:
   require_session_arm: true
-  max_experiment_krw: 4183034
+  max_experiment_krw: 4150000
   max_daily_entries: 3
   min_krw_balance: 5000
   min_usdt_balance: 5
