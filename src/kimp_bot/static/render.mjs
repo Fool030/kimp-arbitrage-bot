@@ -2,7 +2,7 @@ import {
   buildPerformanceChartSeries,
   chartExtent,
   localDateKey,
-} from './performance-model.mjs';
+} from './performance-model.mjs?v=trade-log-v3';
 
 export function createDashboardRenderer(
   documentRef = globalThis.document,
@@ -14,9 +14,11 @@ export function createDashboardRenderer(
   let selectedPnlKey = null;
   const $ = id => documentRef.getElementById(id);
   const fmt = (value, digits = 2) => value == null || Number.isNaN(Number(value)) ? '—' : Number(value).toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
+  const compact = (value, digits = 6) => value == null || Number.isNaN(Number(value)) ? '—' : Number(value).toLocaleString('en-US', {minimumFractionDigits: 0, maximumFractionDigits: digits});
   const krw = value => value == null ? '—' : `${Number(value) < 0 ? '−' : ''}₩${Math.abs(Number(value)).toLocaleString('en-US', {maximumFractionDigits: 0})}`;
   const usdt = value => value == null ? '—' : `${fmt(value, 3)} USDT`;
   const pct = value => value == null ? '—' : `${Number(value) >= 0 ? '+' : ''}${fmt(value, 3)}%`;
+  const pctPoint = value => value == null || Number.isNaN(Number(value)) ? '—' : `${Number(value) >= 0 ? '+' : ''}${fmt(value, 3)}%p`;
   const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
   const set = (id, value) => { $(id).textContent = value; };
   const tone = (id, value) => {
@@ -44,73 +46,6 @@ export function createDashboardRenderer(
   function toast(message) {
     const el = $('toast'); el.textContent = message; el.classList.add('show');
     windowRef.setTimeout(() => el.classList.remove('show'), 2600);
-  }
-
-  function renderMarketRoute(next) {
-    const market = next.market;
-    if (!market) {
-      set('routeLabel', 'Reference premium');
-      set('routePremium', '—'); set('routeCopy', 'Waiting for live quotes.');
-      set('bithumbRoutePrice', '—'); set('binanceRoutePrice', '—');
-      ['scaleStart', 'scaleMiddle', 'scaleEnd'].forEach(id => set(id, '—'));
-      $('bithumbMarker').hidden = true; $('binanceMarker').hidden = true;
-      return;
-    }
-    const domestic = market.bithumb.last;
-    const foreignQuote = market.binance.last;
-    const foreignKrw = foreignQuote * market.usd_krw.last;
-    const premium = market.kimp_pct;
-    const difference = domestic - foreignKrw;
-    const midpoint = (domestic + foreignKrw) / 2;
-    const padding = Math.max(Math.abs(difference) * .45, Math.abs(midpoint) * .0015, .01);
-    const minimum = Math.min(domestic, foreignKrw) - padding;
-    const maximum = Math.max(domestic, foreignKrw) + padding;
-    const position = value => clamp(((value - minimum) / (maximum - minimum)) * 100, 5, 95);
-    let domesticPosition = position(domestic);
-    let foreignPosition = position(foreignKrw);
-    if (Math.abs(domesticPosition - foreignPosition) < 5) { domesticPosition = 54; foreignPosition = 46; }
-
-    set('routeLabel', 'Reference premium');
-    set('routePremium', pct(premium)); tone('routePremium', premium);
-    set('bithumbRoutePrice', `${fmt(domestic, 2)} KRW`);
-    set('binanceRoutePrice', `${fmt(foreignKrw, 2)} KRW`);
-    const relation = difference >= 0 ? 'above' : 'below';
-    set('routeCopy', `The domestic last price is ${krw(Math.abs(difference))} ${relation} the FX-converted offshore last price.`);
-    $('bithumbMarker').hidden = false; $('binanceMarker').hidden = false;
-    $('bithumbMarker').style.left = `${domesticPosition}%`;
-    $('binanceMarker').style.left = `${foreignPosition}%`;
-    set('scaleStart', fmt(minimum, 2)); set('scaleMiddle', fmt(midpoint, 2)); set('scaleEnd', fmt(maximum, 2));
-    $('priceScale').setAttribute('aria-label', `Last-price comparison: Bithumb ${fmt(domestic, 2)} KRW, converted Binance ${fmt(foreignKrw, 2)} KRW, reference premium ${pct(premium)}`);
-  }
-
-  function renderFxBasis(next) {
-    const market = next.market;
-    if (!market) {
-      set('marketFxLabel', 'USD/KRW —'); set('stableFxLabel', 'USDT/KRW —'); set('usdtGap', '—');
-      $('marketFxMarker').hidden = true; $('stableFxMarker').hidden = true; return;
-    }
-    const marketFx = Number(market.usd_krw.last);
-    const stableFx = market.usdt_krw ? Number(market.usdt_krw.last) : null;
-    set('marketFxLabel', `USD/KRW ${fmt(marketFx, 2)}`);
-    $('marketFxMarker').hidden = false;
-    if (stableFx == null) {
-      $('marketFxMarker').style.left = '50%'; $('marketFxLabel').style.left = '50%';
-      $('stableFxMarker').hidden = true; $('stableFxLabel').hidden = true;
-      set('usdtGap', 'Unavailable');
-      $('fxTrack').setAttribute('aria-label', `Market FX is ${fmt(marketFx, 2)} KRW; stablecoin reference is unavailable`);
-      return;
-    }
-    const difference = Math.abs(stableFx - marketFx);
-    const padding = Math.max(difference * .65, marketFx * .0015, .01);
-    const minimum = Math.min(marketFx, stableFx) - padding;
-    const maximum = Math.max(marketFx, stableFx) + padding;
-    const position = value => clamp(((value - minimum) / (maximum - minimum)) * 100, 10, 90);
-    const marketPosition = position(marketFx); const stablePosition = position(stableFx);
-    $('marketFxMarker').style.left = `${marketPosition}%`; $('marketFxLabel').style.left = `${marketPosition}%`;
-    $('stableFxMarker').hidden = false; $('stableFxLabel').hidden = false;
-    $('stableFxMarker').style.left = `${stablePosition}%`; $('stableFxLabel').style.left = `${stablePosition}%`;
-    set('stableFxLabel', `USDT/KRW ${fmt(stableFx, 2)}`); set('usdtGap', pct(market.usdt_fx_gap_pct));
-    $('fxTrack').setAttribute('aria-label', `USD KRW ${fmt(marketFx, 2)}, USDT KRW ${fmt(stableFx, 2)}, gap ${pct(market.usdt_fx_gap_pct)}`);
   }
 
   function renderPnlChart(next) {
@@ -239,18 +174,8 @@ export function createDashboardRenderer(
       set('entryPremium', pct(market.entry_kimp_pct));
       set('exitPremium', pct(market.exit_kimp_pct));
       set('updatedAt', new Date(market.timestamp).toLocaleTimeString());
-      set('bithumbPrice', fmt(market.bithumb.last, 2));
-      set('bithumbSpread', `Bid ${fmt(market.bithumb.bid, 2)} / Ask ${fmt(market.bithumb.ask, 2)}`);
-      set('binancePrice', fmt(market.binance.last, 4));
-      set('binanceSpread', `Bid ${fmt(market.binance.bid, 4)} / Ask ${fmt(market.binance.ask, 4)}`);
-      set('fxRate', fmt(market.usd_krw.last, 2));
-      const fxTime = new Date(market.fx_as_of).toLocaleString();
-      set('fxSpread', `${market.fx_source} · ${fxTime}${market.fx_is_fallback ? ' · fallback' : ''}`);
-      set('usdtRate', market.usdt_krw ? fmt(market.usdt_krw.last, 2) : '—');
     } else {
       set('premiumValue', '—%'); set('entryPremium', '—'); set('exitPremium', '—'); set('updatedAt', '—');
-      set('bithumbPrice', '—'); set('bithumbSpread', 'Bid / Ask —'); set('binancePrice', '—'); set('binanceSpread', 'Bid / Ask —');
-      set('fxRate', '—'); set('fxSpread', 'Loading FX source'); set('usdtRate', '—');
     }
 
     set('hedgeRatio', position.is_open ? `${fmt(position.hedge_ratio * 100, 1)}%` : '—');
@@ -269,7 +194,7 @@ export function createDashboardRenderer(
     }
 
     const net = pnl ? pnl.net_pnl_krw : 0; set('netPnl', krw(net)); tone('netPnl', net);
-    renderMarketRoute(next); renderFxBasis(next); renderPnlChart(next);
+    renderPnlChart(next);
     renderPositionVisual(next); renderRiskMeters(next); renderLiquidity(next);
 
     $('openBtn').disabled = status.trade_in_progress || position.is_open || (status.live_mode && !status.session_armed);
@@ -308,7 +233,7 @@ export function createDashboardRenderer(
   }
 
   function renderTradeLogs(items) {
-    const actualItems = items.filter(item => item.pnl_source === 'account_balance' && item.actual_pnl_krw != null && item.roe_pct != null);
+    const actualItems = items.filter(item => item.pnl_source === 'constant_fx_balance' && item.actual_pnl_krw != null && item.roe_pct != null);
     const totalNet = actualItems.reduce((sum, item) => sum + Number(item.actual_pnl_krw), 0);
     const wins = actualItems.filter(item => Number(item.actual_pnl_krw) > 0).length;
     const winRate = actualItems.length ? wins / actualItems.length * 100 : null;
@@ -316,44 +241,138 @@ export function createDashboardRenderer(
     set('logTradeCount', String(items.length));
     set('logTradeCountCaption', items.length ? `${items.filter(item => item.residual_size > 0).length} partial · ${items.length - items.filter(item => item.residual_size > 0).length} fully closed` : 'No completed trades');
     set('logNetPnl', krw(totalNet)); tone('logNetPnl', totalNet);
-    set('logNetCaption', actualItems.length ? `${actualItems.length} balance-backed · ${items.length - actualItems.length} excluded` : 'No actual balance snapshots yet');
+    set('logNetCaption', actualItems.length ? `${actualItems.length} constant-FX · ${items.length - actualItems.length} excluded` : 'No constant-FX trades yet');
     set('logWinRate', winRate == null ? '—' : `${fmt(winRate, 1)}%`);
     set('logWinRateCaption', actualItems.length ? `${wins} winning · ${actualItems.length - wins} non-winning` : 'No realized outcomes');
     set('logReturn', totalReturn == null ? '—' : pct(totalReturn)); tone('logReturn', totalReturn);
-    set('logCapitalCaption', actualItems.length ? 'Compounded from each logged total equity' : 'Time-weighted from total equity');
+    set('logCapitalCaption', actualItems.length ? 'Compounded from deployed capital per trade' : 'Time-weighted from deployed capital');
 
     const root = $('tradeLogRows'); root.replaceChildren();
     if (!items.length) {
-      const row = documentRef.createElement('tr'); const cell = documentRef.createElement('td');
-      cell.className = 'empty-log'; cell.colSpan = 10; cell.textContent = 'Open and close a managed hedge to create the first trading log.';
-      row.append(cell); root.append(row); return;
+      const empty = documentRef.createElement('div'); empty.className = 'empty-log';
+      empty.textContent = 'Open and close a managed hedge to create the first trading log.';
+      root.append(empty); return;
     }
     const reasonLabels = {manual: 'Manual close', close: 'Target reached', stop_loss: 'Stop loss', liquidation_risk: 'Binance liquidation risk'};
-    const makeCell = (primary, secondary = null) => {
-      const cell = documentRef.createElement('td'); const main = documentRef.createElement('strong'); main.textContent = primary; cell.append(main);
-      const details = Array.isArray(secondary) ? secondary : secondary == null ? [] : [secondary];
-      details.forEach(value => { const detail = documentRef.createElement('span'); detail.textContent = value; cell.append(detail); });
+    const toneElement = (element, value) => {
+      if (Number(value) > 0) element.classList.add('positive');
+      if (Number(value) < 0) element.classList.add('negative');
+    };
+    const makeSummaryCell = (className, label) => {
+      const cell = documentRef.createElement('div'); cell.className = `trade-summary-cell ${className}`;
+      const mobileLabel = documentRef.createElement('span'); mobileLabel.className = 'trade-cell-label'; mobileLabel.textContent = label;
+      cell.append(mobileLabel);
       return cell;
     };
-    items.forEach(item => {
-      const row = documentRef.createElement('tr'); const closed = new Date(item.closed_at);
-      const dateCell = makeCell(closed.toLocaleDateString(), closed.toLocaleTimeString());
-      const tradeCell = makeCell(`${item.symbol} · ${reasonLabels[item.close_reason] || item.close_reason}`, item.residual_size > 0 ? `Partial · ${fmt(item.residual_size, 6)} remaining` : `Fully closed · ${item.leverage}×`);
-      const badge = documentRef.createElement('span'); badge.className = `trade-mode ${item.mode}`; badge.textContent = item.mode; tradeCell.append(badge);
-      const sizeCell = makeCell(fmt(item.size, 6), item.entry_estimated ? 'Entry price estimated' : 'Exchange fill prices');
-      const bithumbCell = makeCell(fmt(item.entry_bithumb_krw, 2), `→ ${fmt(item.exit_bithumb_krw, 2)}`);
-      const binanceCell = makeCell(fmt(item.entry_binance_usdt, 6), `→ ${fmt(item.exit_binance_usdt, 6)}`);
-      const kimpCell = makeCell(pct(item.entry_kimp_pct), `→ ${pct(item.exit_kimp_pct)}`);
-      const fxCell = makeCell(fmt(item.entry_usd_krw, 2), `→ ${fmt(item.exit_usd_krw, 2)}`);
-      const grossCell = makeCell(krw(item.gross_pnl_krw), `Spot ${krw(item.spot_pnl_krw)} · Short ${krw(item.futures_pnl_krw)}`);
-      const hasActual = item.pnl_source === 'account_balance' && item.actual_pnl_krw != null && item.roe_pct != null;
-      const netCell = makeCell(hasActual ? krw(item.actual_pnl_krw) : 'Unavailable', hasActual ? [`Bithumb ${krw(item.balance_before_bithumb_krw)} → ${krw(item.balance_after_bithumb_krw)}`, `Binance ${fmt(item.balance_before_binance_usdt, 3)} → ${fmt(item.balance_after_binance_usdt, 3)} USDT`] : `Model estimate ${krw(item.net_pnl_krw)}`);
-      const returnCell = makeCell(hasActual ? pct(item.roe_pct) : '—', hasActual ? `Total equity ${krw(item.balance_before_total_krw)}` : 'Actual snapshots unavailable');
-      [[grossCell, item.gross_pnl_krw], [netCell, hasActual ? item.actual_pnl_krw : 0], [returnCell, hasActual ? item.roe_pct : 0]].forEach(([cell, value]) => {
-        if (Number(value) > 0) cell.classList.add('positive');
-        if (Number(value) < 0) cell.classList.add('negative');
+    const addBadge = (container, textValue, className = '') => {
+      const badge = documentRef.createElement('span'); badge.className = `trade-badge ${className}`.trim(); badge.textContent = textValue;
+      container.append(badge);
+    };
+    const makeDetailSection = (titleText, rows, noteText = null) => {
+      const section = documentRef.createElement('section'); section.className = 'trade-detail-section';
+      const title = documentRef.createElement('h3'); title.textContent = titleText; section.append(title);
+      rows.forEach(item => {
+        const line = documentRef.createElement('div'); line.className = 'trade-detail-line';
+        const label = documentRef.createElement('span'); label.textContent = item.label;
+        const value = documentRef.createElement('strong'); value.textContent = item.value;
+        if (item.tone != null) toneElement(value, item.tone);
+        line.append(label, value); section.append(line);
       });
-      row.append(dateCell, tradeCell, netCell, returnCell, sizeCell, bithumbCell, binanceCell, kimpCell, fxCell, grossCell); root.append(row);
+      if (noteText) {
+        const note = documentRef.createElement('p'); note.className = 'trade-detail-note'; note.textContent = noteText; section.append(note);
+      }
+      return section;
+    };
+    items.forEach((item, index) => {
+      const hasActual = item.pnl_source === 'constant_fx_balance' && item.actual_pnl_krw != null && item.roe_pct != null;
+      const hasLegacyActual = item.pnl_source === 'account_balance' && item.actual_pnl_krw != null && item.roe_pct != null;
+      const resultPnl = hasActual || hasLegacyActual ? item.actual_pnl_krw : item.net_pnl_krw;
+      const resultRoe = hasActual || hasLegacyActual ? item.roe_pct : item.return_pct;
+      const kimpDelta = Number(item.exit_kimp_pct) - Number(item.entry_kimp_pct);
+      const closed = new Date(item.closed_at);
+
+      const entry = documentRef.createElement('details'); entry.className = 'trade-log-entry';
+      entry.id = `trade-log-${index}`;
+      const summary = documentRef.createElement('summary'); summary.className = 'trade-log-row';
+
+      const tradeCell = makeSummaryCell('trade-summary-trade', 'Trade');
+      const identity = documentRef.createElement('div'); identity.className = 'trade-identity';
+      const symbol = documentRef.createElement('strong'); symbol.textContent = item.symbol;
+      const reason = documentRef.createElement('span'); reason.textContent = reasonLabels[item.close_reason] || item.close_reason;
+      identity.append(symbol, reason); tradeCell.append(identity);
+      const badges = documentRef.createElement('div'); badges.className = 'trade-badges';
+      addBadge(badges, String(item.mode).toUpperCase(), `trade-mode ${item.mode}`);
+      addBadge(badges, item.residual_size > 0 ? 'PARTIAL' : 'FULL CLOSE', 'trade-state');
+      addBadge(badges, hasActual ? 'FIXED FX' : hasLegacyActual ? 'LEGACY · FX INCLUDED' : 'MODEL', hasActual ? 'fixed-fx' : hasLegacyActual ? 'legacy' : 'model');
+      tradeCell.append(badges);
+      const timestamp = documentRef.createElement('time'); timestamp.className = 'trade-time'; timestamp.dateTime = item.closed_at;
+      timestamp.textContent = `${closed.toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'})} · ${closed.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})}`;
+      tradeCell.append(timestamp);
+
+      const resultCell = makeSummaryCell('trade-summary-result', 'Strategy result');
+      const resultValue = documentRef.createElement('strong'); resultValue.className = 'trade-result-value'; resultValue.textContent = krw(resultPnl); toneElement(resultValue, resultPnl);
+      const roe = documentRef.createElement('span'); roe.className = 'trade-result-roe'; roe.textContent = `ROE ${pct(resultRoe)}`; toneElement(roe, resultRoe);
+      resultCell.append(resultValue, roe);
+
+      const kimpCell = makeSummaryCell('trade-summary-kimp', 'KIMP move');
+      const kimpPath = documentRef.createElement('div'); kimpPath.className = 'trade-kimp-path';
+      const kimpEntry = documentRef.createElement('span'); kimpEntry.textContent = pct(item.entry_kimp_pct);
+      const kimpArrow = documentRef.createElement('i'); kimpArrow.className = 'trade-kimp-arrow';
+      const kimpExit = documentRef.createElement('span'); kimpExit.textContent = pct(item.exit_kimp_pct);
+      kimpPath.append(kimpEntry, kimpArrow, kimpExit);
+      const kimpChange = documentRef.createElement('span'); kimpChange.className = 'trade-kimp-change'; kimpChange.textContent = pctPoint(kimpDelta); toneElement(kimpChange, kimpDelta);
+      kimpCell.append(kimpPath, kimpChange);
+
+      const sizeCell = makeSummaryCell('trade-summary-size', 'Size');
+      const size = documentRef.createElement('strong'); size.className = 'trade-size-value'; size.textContent = compact(item.size);
+      const sizeMeta = documentRef.createElement('span'); sizeMeta.className = 'trade-size-meta'; sizeMeta.textContent = `${item.symbol} · ${item.leverage}×`;
+      sizeCell.append(size, sizeMeta);
+
+      const toggleCell = makeSummaryCell('trade-summary-toggle', 'Details');
+      const toggle = documentRef.createElement('span'); toggle.className = 'trade-detail-toggle';
+      const viewText = documentRef.createElement('span'); viewText.className = 'trade-detail-view'; viewText.textContent = 'View';
+      const hideText = documentRef.createElement('span'); hideText.className = 'trade-detail-hide'; hideText.textContent = 'Hide';
+      const toggleIcon = documentRef.createElement('i'); toggle.append(viewText, hideText, toggleIcon); toggleCell.append(toggle);
+      summary.append(tradeCell, resultCell, kimpCell, sizeCell, toggleCell);
+
+      const detailGrid = documentRef.createElement('div'); detailGrid.className = 'trade-detail-grid';
+      detailGrid.append(makeDetailSection('Execution', [
+        {label: 'Bithumb', value: `${compact(item.entry_bithumb_krw, 2)} → ${compact(item.exit_bithumb_krw, 2)} KRW`},
+        {label: 'Binance', value: `${compact(item.entry_binance_usdt)} → ${compact(item.exit_binance_usdt)} USDT`},
+        {label: 'USD/KRW', value: `${compact(item.entry_usd_krw, 2)} → ${compact(item.exit_usd_krw, 2)}`},
+        {label: 'KIMP', value: `${pct(item.entry_kimp_pct)} → ${pct(item.exit_kimp_pct)}`},
+      ], item.entry_estimated ? 'Entry price uses the market snapshot because an exchange fill price was unavailable.' : 'Prices are taken from exchange fills.'));
+
+      const actualRows = hasActual ? [
+        {label: 'Strategy', value: krw(item.actual_pnl_krw), tone: item.actual_pnl_krw},
+        {label: 'FX revaluation', value: krw(item.actual_fx_pnl_krw), tone: item.actual_fx_pnl_krw},
+        {label: 'Account change', value: krw(item.account_pnl_krw), tone: item.account_pnl_krw},
+        {label: 'Deployed capital', value: krw(item.deployed_capital_krw)},
+      ] : hasLegacyActual ? [
+        {label: 'Account change', value: krw(item.actual_pnl_krw), tone: item.actual_pnl_krw},
+        {label: 'Starting equity', value: krw(item.balance_before_total_krw)},
+        {label: 'Ending equity', value: krw(item.balance_after_total_krw)},
+        {label: 'Legacy ROE', value: pct(item.roe_pct), tone: item.roe_pct},
+      ] : [
+        {label: 'Estimated net', value: krw(item.net_pnl_krw), tone: item.net_pnl_krw},
+        {label: 'Estimated fees', value: krw(item.estimated_fees_krw)},
+        {label: 'Trade capital', value: krw(item.capital_krw)},
+        {label: 'Estimated return', value: pct(item.return_pct), tone: item.return_pct},
+      ];
+      detailGrid.append(makeDetailSection(
+        hasActual ? 'Actual attribution' : hasLegacyActual ? 'Legacy outcome' : 'Estimated outcome',
+        actualRows,
+        hasActual ? 'Strategy profit fixes USD/KRW at entry; FX revaluation remains separate.' : hasLegacyActual ? 'Closing-FX account result retained for history and excluded from constant-FX performance.' : 'Actual account snapshots were unavailable for this trade.',
+      ));
+      detailGrid.append(makeDetailSection('Model attribution', [
+        {label: 'Spot', value: krw(item.spot_pnl_krw), tone: item.spot_pnl_krw},
+        {label: 'Short', value: krw(item.futures_pnl_krw), tone: item.futures_pnl_krw},
+        {label: 'Gross', value: krw(item.gross_pnl_krw), tone: item.gross_pnl_krw},
+        {label: 'Fees', value: krw(item.estimated_fees_krw)},
+        {label: 'Net', value: krw(item.net_pnl_krw), tone: item.net_pnl_krw},
+      ], 'Model values explain the trading legs and remain secondary to balance-backed strategy profit.'));
+
+      entry.append(summary, detailGrid); root.append(entry);
     });
   }
 
@@ -466,7 +485,7 @@ export function createDashboardRenderer(
   function renderPerformance(report) {
     const summary = report.summary; const points = report.series || []; const benchmark = report.benchmark || {};
     set('performanceProfit', krw(summary.total_profit_krw)); tone('performanceProfit', summary.total_profit_krw);
-    set('performanceProfitCaption', summary.actual_trade_count ? `${summary.actual_trade_count} actual interval${summary.actual_trade_count === 1 ? '' : 's'} · ${summary.excluded_trade_count} excluded` : 'No balance-backed trades yet');
+    set('performanceProfitCaption', summary.actual_trade_count ? `${summary.actual_trade_count} constant-FX interval${summary.actual_trade_count === 1 ? '' : 's'} · ${summary.excluded_trade_count} excluded` : 'No constant-FX trades yet');
     set('performanceRoe', summary.overall_roe_pct == null ? '—' : pct(summary.overall_roe_pct)); tone('performanceRoe', summary.overall_roe_pct);
     set('benchmarkProfit', summary.benchmark_profit_krw == null ? '—' : krw(summary.benchmark_profit_krw)); tone('benchmarkProfit', summary.benchmark_profit_krw);
     set('benchmarkReturnCaption', summary.benchmark_roe_pct == null ? 'Daily benchmark unavailable for the full period' : `${pct(summary.benchmark_roe_pct)} · same balance and intervals`);
@@ -475,10 +494,10 @@ export function createDashboardRenderer(
     performanceReport = report; configurePerformanceControls(points); renderPerformanceCharts();
 
     const method = $('performanceMethod'); method.replaceChildren();
-    method.append(documentRef.createTextNode('ROE compounds each trade’s actual balance change over its own starting total equity, so later cash deposits or withdrawals do not rebase history. '));
+    method.append(documentRef.createTextNode('Profit converts the Binance balance change at the entry USD/KRW rate, while ROE uses deployed trade capital. FX revaluation is reported separately. '));
     if (benchmark.source_url) {
       const link = documentRef.createElement('a'); link.href = benchmark.source_url; link.target = '_blank'; link.rel = 'noreferrer'; link.textContent = `${benchmark.source} ${String(benchmark.frequency || 'index close').toLowerCase()}`;
-      method.append(link, documentRef.createTextNode(' is converted to KRW using each trade’s recorded opening and closing USD/KRW rates; dividends and trading or FX costs are excluded.'));
+      method.append(link, documentRef.createTextNode(' uses the same deployed capital and holding interval without currency conversion; dividends and trading costs are excluded.'));
     }
     if (benchmark.error) method.append(documentRef.createTextNode(` Benchmark unavailable: ${benchmark.error}`));
 
@@ -492,7 +511,7 @@ export function createDashboardRenderer(
       const values = [
         new Date(item.timestamp).toLocaleString(),
         item.symbol,
-        krw(item.starting_equity_krw),
+        krw(item.starting_capital_krw),
         krw(item.trade_profit_krw),
         pct(item.trade_roe_pct),
         item.benchmark_period_roe_pct == null ? 'Unavailable' : pct(item.benchmark_period_roe_pct)

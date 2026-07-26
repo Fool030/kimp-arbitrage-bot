@@ -31,15 +31,12 @@ GUI의 **Arm maximum**은 `ARM MAX` 확인 후 `Bithumb KRW로 매수 가능한 
 
 ## What the dashboard shows
 
-- Bithumb XRP/KRW와 Binance XRP/USDT 실시간 bid, ask, last
-- 실제 USD/KRW 외환 시세와 데이터 소스·기준 시각
-- Bithumb USDT/KRW는 김프 계산에서 제외하고 USD/KRW 대비 괴리 참고치로만 표시
 - 진입·청산 호가 기준 김치 프리미엄
 - Bithumb KRW/XRP 및 Binance 담보 잔고
 - Binance XRP 숏, 레버리지, 청산가, 미실현 손익
 - 현물 손익, 선물 손익, 프리미엄 손익, 환율 손익, 추정 수수료와 순손익
-- 완료된 거래별 국내·해외 진입/청산가, 김프, 환율, 실제 계좌 잔고 기준 수익 금액과 전체 예수금 대비 ROE
-- 입출금으로 현재 예수금이 달라져도 과거 로그의 구간 ROE를 다시 계산하지 않는 전체 수익률과 S&P 500 비교 차트
+- 완료된 거래별 국내·해외 진입/청산가, 김프, 환율, 진입 환율 고정 수익과 별도 환율 손익
+- 실제 투입자본 대비 거래 ROE를 복리 연결한 전체 수익률과 동일 자본·기간의 S&P 500 비교 차트
 - 현재 계좌의 Binance XRP/USDT 숏과 Bithumb XRP/KRW 현물 다리의 정합성
 - 체결 응답에서 정확한 진입가를 얻지 못해 당시 시세를 사용한 경우의 `estimated` 표시
 
@@ -51,7 +48,7 @@ Gross P&L = Bithumb spot P&L + Binance short P&L
 Net P&L   = Gross P&L - estimated round-trip fees
 ```
 
-위 손익 분해는 거래 원인을 설명하는 모델값입니다. 확정 수익은 라이브 거래 직전과 청산 직후의 `Bithumb 총 평가액 + Binance 총 자산 × USD/KRW`를 비교해 별도로 기록합니다. 거래별 ROE는 이 실제 잔고 차이를 거래 직전 총 평가잔고로 나누며, 전체 ROE는 각 거래의 ROE를 시간가중 방식으로 복리 연결합니다.
+위 손익 분해는 거래 원인을 설명하는 모델값입니다. 라이브 거래의 확정 전략 수익은 `Bithumb 평가액 변화 + Binance USDT 잔고 변화 × 진입 USD/KRW`로 기록합니다. 종료 환율로 재평가한 해외 잔고의 환율 손익과 현재 환율 기준 총자산 변화는 별도 필드로 보존합니다. 거래별 ROE는 고정환율 전략 수익을 `Bithumb 현물 투입금 + Binance 초기 증거금의 진입 환율 환산액`으로 나누며, 전체 ROE는 각 거래의 ROE를 복리 연결합니다.
 
 김프 계산은 아래 식만 사용합니다.
 
@@ -59,7 +56,7 @@ Net P&L   = Gross P&L - estimated round-trip fees
 KIMP (%) = (Bithumb XRP/KRW ÷ (Binance XRP/USDT × actual USD/KRW) - 1) × 100
 ```
 
-USD/KRW는 Yahoo Finance의 `KRW=X` 외환 시장 시세가 1차 소스입니다. 장애 시 [ExchangeRate-API](https://www.exchangerate-api.com)의 일일 USD/KRW를 fallback으로 사용하며, 어느 소스가 적용됐는지 화면에 표시합니다. Bithumb `USDT/KRW`는 이 식에 들어가지 않습니다.
+USD/KRW는 Yahoo Finance의 `KRW=X` 외환 시장 시세가 1차 소스입니다. 장애 시 [ExchangeRate-API](https://www.exchangerate-api.com)의 일일 USD/KRW를 fallback으로 사용합니다. Bithumb `USDT/KRW`는 이 식에 들어가지 않습니다.
 
 ## Install
 
@@ -114,7 +111,7 @@ Binance 청산 위험은 `trading.poll_interval_seconds`마다 확인합니다. 
 
 `USD/KRW`는 김프 및 환율 손익 계산에 사용되는 실제 외환 시세이고, `USDT/KRW`는 국내 스테이블코인 시장의 괴리 관찰용입니다. Binance 포지션 조회·검증·청산은 `XRP/USDT:USDT` 시장으로 고정되며, 다른 담보 시장의 포지션은 managed hedge로 인정하지 않습니다.
 
-관리 포지션이 전량 또는 부분 청산될 때마다 거래 내역은 `data/trading_logs.json`에 원자적으로 저장됩니다. 새 라이브 거래는 진입 직전과 청산 직후의 국내·해외 계좌 평가잔고, 실제 수익 금액, 전체 예수금 대비 ROE를 함께 보존합니다. **Performance** 메뉴는 이 구간 ROE를 복리 연결하고, 같은 시작 잔고를 같은 기간 동안 S&P 500에 투자한 경우와 비교합니다. 비교 데이터는 [Yahoo Finance S&P 500](https://finance.yahoo.com/quote/%5EGSPC/)의 최근 2년 시간봉 종가를 사용하며, 각 거래의 진입·청산 시점 USD/KRW 환율로 원화 환산합니다. 요청 범위는 거래 시각과 무관하게 고정되어 있으며, 배당과 거래·환전 비용은 포함하지 않습니다. 잔고 스냅샷이 없는 기존 로그와 시뮬레이션 로그는 실제 전체 수익률에서 제외됩니다. 로그에는 API 키나 계정 인증 정보가 포함되지 않습니다.
+관리 포지션이 전량 또는 부분 청산될 때마다 거래 내역은 `data/trading_logs.json`에 원자적으로 저장됩니다. 새 라이브 거래는 진입 직전과 청산 직후의 국내·해외 계좌 평가잔고, 진입 환율 고정 전략 수익, 환율 손익, 총자산 변화와 투입자본 대비 ROE를 함께 보존합니다. **Performance** 메뉴는 이 거래 ROE를 복리 연결하고, 같은 투입자본을 같은 기간 동안 S&P 500에 투자한 경우와 비교합니다. 비교 데이터는 [Yahoo Finance S&P 500](https://finance.yahoo.com/quote/%5EGSPC/)의 최근 2년 시간봉 종가를 사용하며 전략과 동일하게 환율 변동을 제외합니다. 요청 범위는 거래 시각과 무관하게 고정되어 있으며, 배당과 거래비용은 포함하지 않습니다. 잔고 스냅샷이 없는 기존 로그, 이전 종료환율 평가 방식의 로그와 시뮬레이션 로그는 새 전략 수익률에서 제외됩니다. 로그에는 API 키나 계정 인증 정보가 포함되지 않습니다.
 
 ## Test
 

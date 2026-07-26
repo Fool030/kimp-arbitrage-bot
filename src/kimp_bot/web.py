@@ -17,6 +17,13 @@ from kimp_bot.service import ServiceError, TradingService
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
+class NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope: dict[str, Any]):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(config_path: str | Path = "config/settings.yaml") -> FastAPI:
     service = TradingService(load_config(config_path), config_path=config_path)
 
@@ -30,11 +37,14 @@ def create_app(config_path: str | Path = "config/settings.yaml") -> FastAPI:
 
     app = FastAPI(title="Parallax — Market-Neutral Basis", lifespan=lifespan)
     app.state.trading_service = service
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", NoCacheStaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard() -> HTMLResponse:
-        return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
+        return HTMLResponse(
+            (STATIC_DIR / "index.html").read_text(encoding="utf-8"),
+            headers={"Cache-Control": "no-cache"},
+        )
 
     @app.get("/api/state")
     def state() -> dict[str, Any]:

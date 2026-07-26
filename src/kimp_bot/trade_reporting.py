@@ -47,15 +47,35 @@ def build_trade_log(
         estimated_fees_krw=turnover * fee_rate,
     )
     capital_krw = result.closed_size * (entry_bithumb + (entry_binance * entry_fx / leverage))
+    deployed_capital_krw = position.size * (
+        entry_bithumb + (entry_binance * entry_fx / leverage)
+    )
     entry_kimp = position.entry_kimp_pct
     if entry_kimp is None:
         entry_kimp = calculate_kimp_pct(entry_bithumb, entry_binance, entry_fx)
     actual_pnl = None
+    actual_fx_pnl = None
+    account_pnl = None
     roe_pct = None
-    if position.balance_baseline_total_krw is not None and balance_after is not None:
-        actual_pnl = balance_after.total_equity_krw - position.balance_baseline_total_krw
-        if position.balance_baseline_total_krw > 0:
-            roe_pct = actual_pnl / position.balance_baseline_total_krw * 100
+    balance_before_values = (
+        position.balance_baseline_bithumb_krw,
+        position.balance_baseline_binance_usdt,
+        position.balance_baseline_usd_krw,
+        position.balance_baseline_total_krw,
+    )
+    if balance_after is not None and all(value is not None for value in balance_before_values):
+        fixed_fx = position.balance_baseline_usd_krw
+        actual_pnl = (
+            balance_after.bithumb_equity_krw - position.balance_baseline_bithumb_krw
+        ) + (
+            balance_after.binance_equity_usdt - position.balance_baseline_binance_usdt
+        ) * fixed_fx
+        actual_fx_pnl = balance_after.binance_equity_usdt * (
+            balance_after.usd_krw - fixed_fx
+        )
+        account_pnl = balance_after.total_equity_krw - position.balance_baseline_total_krw
+        if deployed_capital_krw > 0:
+            roe_pct = actual_pnl / deployed_capital_krw * 100
     return TradeLog(
         id=trade_id or uuid4().hex,
         symbol=snapshot.symbol,
@@ -99,5 +119,8 @@ def build_trade_log(
         balance_after_total_krw=(balance_after.total_equity_krw if balance_after else None),
         actual_pnl_krw=actual_pnl,
         roe_pct=roe_pct,
-        pnl_source="account_balance" if actual_pnl is not None else "model_estimate",
+        pnl_source="constant_fx_balance" if actual_pnl is not None else "model_estimate",
+        actual_fx_pnl_krw=actual_fx_pnl,
+        account_pnl_krw=account_pnl,
+        deployed_capital_krw=deployed_capital_krw,
     )

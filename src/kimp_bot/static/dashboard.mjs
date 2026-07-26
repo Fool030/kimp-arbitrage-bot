@@ -1,5 +1,5 @@
-import {createDashboardApi} from './api.mjs';
-import {createDashboardRenderer} from './render.mjs';
+import {createDashboardApi} from './api.mjs?v=trade-log-v3';
+import {createDashboardRenderer} from './render.mjs?v=trade-log-v3';
 
 export function createDashboard({
   api = null,

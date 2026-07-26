@@ -770,7 +770,7 @@ class ServiceTests(unittest.TestCase):
         self.assertIn("Binance 숏 잔여", message)
         self.assertIn("0 XRP", message)
 
-    def test_live_close_uses_total_account_balance_delta_for_profit_and_roe(self) -> None:
+    def test_live_close_uses_constant_fx_balance_delta_for_profit_and_roe(self) -> None:
         config = default_config()
         config = replace(config, trading=replace(config.trading, live_trading=True))
         with tempfile.TemporaryDirectory() as temporary:
@@ -815,11 +815,16 @@ class ServiceTests(unittest.TestCase):
             service.close_managed_position(reason="close")
             log = service.get_trade_logs()[0]
 
-        self.assertEqual(log["pnl_source"], "account_balance")
+        self.assertEqual(log["pnl_source"], "constant_fx_balance")
         self.assertEqual(log["balance_before_total_krw"], 114_000_000)
         self.assertEqual(log["balance_after_total_krw"], 114_570_000)
         self.assertEqual(log["actual_pnl_krw"], 570_000)
-        self.assertAlmostEqual(log["roe_pct"], 0.5)
+        self.assertEqual(log["actual_fx_pnl_krw"], 0)
+        self.assertEqual(log["account_pnl_krw"], 570_000)
+        self.assertAlmostEqual(
+            log["roe_pct"],
+            log["actual_pnl_krw"] / log["deployed_capital_krw"] * 100,
+        )
 
     def test_repeated_identical_error_sends_one_notification(self) -> None:
         notifier = RecordingNotifier()

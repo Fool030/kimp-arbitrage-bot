@@ -279,11 +279,12 @@ class NotificationFormatter:
         actual_block = ""
         if trade_log.actual_pnl_krw is not None and trade_log.roe_pct is not None:
             actual_block = (
-                "💳 <b>실제 계좌 잔고 기준</b>\n"
-                f"{cls._line('거래 전 총 평가잔고', f'{trade_log.balance_before_total_krw:,.0f} KRW')}\n"
-                f"{cls._line('거래 후 총 평가잔고', f'{trade_log.balance_after_total_krw:,.0f} KRW')}\n"
-                f"{cls._line('실제 수익', f'{trade_log.actual_pnl_krw:+,.0f} KRW')}\n"
-                f"{cls._line('ROE', f'{trade_log.roe_pct:+.4f}%')}\n\n"
+                "💳 <b>실제 잔고 · 진입 환율 고정</b>\n"
+                f"{cls._line('김프 거래 손익', f'{trade_log.actual_pnl_krw:+,.0f} KRW')}\n"
+                f"{cls._line('환율 손익', f'{trade_log.actual_fx_pnl_krw:+,.0f} KRW')}\n"
+                f"{cls._line('총자산 변화', f'{trade_log.account_pnl_krw:+,.0f} KRW')}\n"
+                f"{cls._line('투입자본', f'{trade_log.deployed_capital_krw:,.0f} KRW')}\n"
+                f"{cls._line('거래 ROE', f'{trade_log.roe_pct:+.4f}%')}\n\n"
             )
         risk_block = ""
         if reason == "liquidation_risk" and liquidation_risk is not None:

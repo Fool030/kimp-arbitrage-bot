@@ -9,12 +9,12 @@ from kimp_bot.state import AccountEquitySnapshot, PositionState
 from kimp_bot.trade_reporting import build_trade_log
 
 
-def test_trade_log_uses_captured_settings_and_balance_delta() -> None:
+def test_trade_log_separates_constant_fx_profit_from_account_fx_movement() -> None:
     market = MarketSnapshot(
         symbol="XRP",
         binance=Quote(bid=0.5, ask=0.51, last=0.505),
         bithumb=Quote(bid=720, ask=721, last=720.5),
-        usd_krw=Quote(bid=1_400, ask=1_400, last=1_400),
+        usd_krw=Quote(bid=1_300, ask=1_300, last=1_300),
         usdt_krw=None,
         fx_source="test",
         fx_as_of=datetime.now(timezone.utc),
@@ -31,24 +31,32 @@ def test_trade_log_uses_captured_settings_and_balance_delta() -> None:
         source="managed",
         managed=True,
     )
-    position.balance_baseline_total_krw = 200_000
+    position.set_balance_baseline(
+        AccountEquitySnapshot(
+            timestamp="2026-07-26T00:00:00+00:00",
+            bithumb_equity_krw=100_000,
+            binance_equity_usdt=100,
+            usd_krw=1_400,
+            total_equity_krw=240_000,
+        )
+    )
     result = CloseExecution(
         live=True,
-        closed_size=10,
-        spot_closed_size=10,
-        short_closed_size=10,
-        spot_residual_size=0,
-        short_residual_size=0,
+        closed_size=5,
+        spot_closed_size=5,
+        short_closed_size=5,
+        spot_residual_size=5,
+        short_residual_size=5,
         bithumb_fill_price=720,
         binance_fill_price=0.51,
         message="closed",
     )
     balance_after = AccountEquitySnapshot(
         timestamp="2026-07-26T00:00:01+00:00",
-        bithumb_equity_krw=101_000,
-        binance_equity_usdt=72,
-        usd_krw=1_400,
-        total_equity_krw=201_800,
+        bithumb_equity_krw=100_500,
+        binance_equity_usdt=101,
+        usd_krw=1_300,
+        total_equity_krw=231_800,
     )
 
     trade = build_trade_log(
@@ -65,8 +73,12 @@ def test_trade_log_uses_captured_settings_and_balance_delta() -> None:
 
     assert trade.id == "trade-1"
     assert trade.leverage == 2
-    assert trade.actual_pnl_krw == 1_800
+    assert trade.actual_pnl_krw == 1_900
+    assert trade.actual_fx_pnl_krw == -10_100
+    assert trade.account_pnl_krw == -8_200
+    assert trade.actual_pnl_krw + trade.actual_fx_pnl_krw == trade.account_pnl_krw
     assert trade.roe_pct is not None
-    assert isclose(trade.roe_pct, 0.9)
-    assert trade.pnl_source == "account_balance"
+    assert trade.deployed_capital_krw == 2 * trade.capital_krw
+    assert isclose(trade.roe_pct, 1_900 / trade.deployed_capital_krw * 100)
+    assert trade.pnl_source == "constant_fx_balance"
     assert trade.close_reason == "close"

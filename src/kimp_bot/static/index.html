@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:,">
   <title>Parallax — Market-Neutral Basis</title>
-  <link rel="stylesheet" href="/static/dashboard.css">
+  <link rel="stylesheet" href="/static/dashboard.css?v=trade-log-v3">
 </head>
 <body>
   <div class="shell">
@@ -22,7 +22,6 @@
 
     <nav class="view-tabs" role="tablist" aria-label="Dashboard sections">
       <button id="overviewTab" class="view-tab active" type="button" role="tab" aria-selected="true" aria-controls="overviewView" data-view="overview">Overview</button>
-      <button id="marketsTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="marketsView" data-view="markets" tabindex="-1">Market detail</button>
       <button id="portfolioTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="portfolioView" data-view="portfolio" tabindex="-1">Portfolio &amp; risk</button>
       <button id="performanceTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="performanceView" data-view="performance" tabindex="-1">Performance</button>
       <button id="tradesTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="tradesView" data-view="trades" tabindex="-1">Trading log</button>
@@ -69,45 +68,6 @@
               <div class="summary-head"><div class="summary-title">Hedge ratio</div><div class="panel-meta">Exposure</div></div>
               <div id="hedgeRatio" class="summary-value">—</div>
               <div id="hedgeCaption" class="summary-caption">Spot vs futures short</div>
-            </article>
-          </section>
-        </section>
-
-        <section id="marketsView" class="view-panel" role="tabpanel" aria-labelledby="marketsTab" data-view-panel="markets" hidden>
-          <div class="view-heading"><h1>Market detail</h1><p>Compare Bithumb and FX-converted Binance last prices on one KRW scale and inspect the current FX basis.</p></div>
-          <section class="market-grid">
-            <article class="panel market-route">
-              <div class="panel-head compact">
-                <div class="panel-title-group"><div class="panel-title">Last-price comparison</div><div class="panel-subtitle">Bithumb and FX-converted Binance last prices on a shared KRW scale</div></div>
-              </div>
-              <div class="route-summary">
-                <div><div id="routeLabel" class="eyebrow">Reference premium</div><div id="routePremium" class="route-value">—</div></div>
-                <div id="routeCopy" class="route-copy">Waiting for live quotes.</div>
-              </div>
-              <div id="priceScale" class="price-scale" role="img" aria-label="Bithumb and converted Binance last-price comparison">
-                <div class="price-axis"></div>
-                <div id="bithumbMarker" class="price-marker domestic"><div class="marker-label"><strong id="bithumbRoutePrice">—</strong><span>Bithumb · last</span></div><span class="marker-dot"></span></div>
-                <div id="binanceMarker" class="price-marker foreign"><div class="marker-label"><strong id="binanceRoutePrice">—</strong><span>Binance · last converted</span></div><span class="marker-dot"></span></div>
-                <span id="scaleStart" class="scale-tick start">—</span><span id="scaleMiddle" class="scale-tick middle">—</span><span id="scaleEnd" class="scale-tick end">—</span>
-              </div>
-              <div class="quote-strip">
-                <div class="quote-item"><div class="quote-item-head"><span class="quote-name">Bithumb last</span><strong id="bithumbPrice" class="quote-last">—</strong></div><div id="bithumbSpread" class="quote-spread">Bid / Ask —</div></div>
-                <div class="quote-item"><div class="quote-item-head"><span class="quote-name">Binance last</span><strong id="binancePrice" class="quote-last">—</strong></div><div id="binanceSpread" class="quote-spread">Bid / Ask —</div></div>
-              </div>
-            </article>
-
-            <article class="panel market-fx-panel">
-              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">FX basis</div><div id="fxSpread" class="panel-subtitle">Loading FX source</div></div><div class="panel-meta">Reference only</div></div>
-              <div class="fx-plot">
-                <div id="fxTrack" class="fx-track" role="img" aria-label="USD KRW and USDT KRW comparison">
-                  <div class="fx-track-line"></div>
-                  <span id="marketFxMarker" class="fx-marker market"></span><span id="marketFxLabel" class="fx-marker-label">USD/KRW —</span>
-                  <span id="stableFxMarker" class="fx-marker stable"></span><span id="stableFxLabel" class="fx-marker-label">USDT/KRW —</span>
-                </div>
-                <div class="fx-gap"><strong id="usdtGap">—</strong><span>Stablecoin gap vs market FX<br>excluded from KIMP</span></div>
-              </div>
-              <span id="fxRate" class="sr-only">—</span><span id="usdtRate" class="sr-only">—</span>
-              <div class="fx-attribution">Daily fallback FX by <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">ExchangeRate-API</a></div>
             </article>
           </section>
         </section>
@@ -176,11 +136,11 @@
         </section>
 
         <section id="performanceView" class="view-panel" role="tabpanel" aria-labelledby="performanceTab" data-view-panel="performance" hidden>
-          <div class="view-heading"><h1>Overall performance</h1><p>Track actual balance-backed profit and time-weighted ROE without letting later deposits or withdrawals rewrite earlier results.</p></div>
+          <div class="view-heading"><h1>Overall performance</h1><p>Track constant-FX balance profit and deployed-capital ROE without mixing exchange-rate revaluation into strategy results.</p></div>
           <section class="performance-summary" aria-label="Overall performance summary">
-            <article class="summary-card"><div class="summary-title">Actual profit</div><div id="performanceProfit" class="summary-value">₩0</div><div id="performanceProfitCaption" class="summary-caption">No balance-backed trades yet</div></article>
-            <article class="summary-card"><div class="summary-title">Overall ROE</div><div id="performanceRoe" class="summary-value">—</div><div class="summary-caption">Time-weighted across total account equity</div></article>
-            <article class="summary-card"><div class="summary-title">S&amp;P 500 equivalent</div><div id="benchmarkProfit" class="summary-value">—</div><div id="benchmarkReturnCaption" class="summary-caption">Same balance and holding intervals</div></article>
+            <article class="summary-card"><div class="summary-title">Strategy profit</div><div id="performanceProfit" class="summary-value">₩0</div><div id="performanceProfitCaption" class="summary-caption">No constant-FX trades yet</div></article>
+            <article class="summary-card"><div class="summary-title">Overall ROE</div><div id="performanceRoe" class="summary-value">—</div><div class="summary-caption">Time-weighted across deployed trade capital</div></article>
+            <article class="summary-card"><div class="summary-title">S&amp;P 500 equivalent</div><div id="benchmarkProfit" class="summary-value">—</div><div id="benchmarkReturnCaption" class="summary-caption">Same capital and holding intervals</div></article>
             <article class="summary-card"><div class="summary-title">Return difference</div><div id="outperformance" class="summary-value">—</div><div class="summary-caption">Strategy ROE minus S&amp;P 500</div></article>
           </section>
           <section class="panel performance-controls" aria-label="Performance chart controls">
@@ -204,7 +164,7 @@
             <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Balance-backed intervals</div><div class="panel-subtitle">Exact profit and denominator behind each point</div></div><div id="performanceCoverage" class="panel-meta">No data</div></div>
             <div class="performance-table-wrap">
               <table class="performance-table">
-                <thead><tr><th>Closed</th><th>Symbol</th><th>Starting equity</th><th>Actual profit</th><th>ROE</th><th>S&amp;P 500 return</th></tr></thead>
+                <thead><tr><th>Closed</th><th>Symbol</th><th>Deployed capital</th><th>Strategy profit</th><th>ROE</th><th>S&amp;P 500 return</th></tr></thead>
                 <tbody id="performanceRows"><tr><td class="empty-log" colspan="6">Complete a live trade with both account snapshots to begin performance tracking.</td></tr></tbody>
               </table>
             </div>
@@ -215,17 +175,15 @@
           <div class="view-heading"><h1>Trading log</h1><p>Completed hedge trades with executable entry and exit prices, premium, FX, and fee-adjusted returns.</p></div>
           <section class="trade-log-summary" aria-label="Trading log summary">
             <article class="summary-card"><div class="summary-title">Realized trades</div><div id="logTradeCount" class="summary-value">0</div><div id="logTradeCountCaption" class="summary-caption">No completed trades</div></article>
-            <article class="summary-card"><div class="summary-title">Actual profit</div><div id="logNetPnl" class="summary-value">₩0</div><div id="logNetCaption" class="summary-caption">Actual balance snapshots only</div></article>
+            <article class="summary-card"><div class="summary-title">Strategy profit</div><div id="logNetPnl" class="summary-value">₩0</div><div id="logNetCaption" class="summary-caption">Constant-FX balance snapshots only</div></article>
             <article class="summary-card"><div class="summary-title">Win rate</div><div id="logWinRate" class="summary-value">—</div><div id="logWinRateCaption" class="summary-caption">No realized outcomes</div></article>
-            <article class="summary-card"><div class="summary-title">Portfolio ROE</div><div id="logReturn" class="summary-value">—</div><div id="logCapitalCaption" class="summary-caption">Time-weighted from total equity</div></article>
+            <article class="summary-card"><div class="summary-title">Strategy ROE</div><div id="logReturn" class="summary-value">—</div><div id="logCapitalCaption" class="summary-caption">Time-weighted from deployed capital</div></article>
           </section>
           <article class="panel">
-            <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Completed trades</div><div class="panel-subtitle">Newest first · actual profit compares total account equity before entry and after close</div></div><div class="panel-meta">Up to 100</div></div>
-            <div class="trade-log-table-wrap">
-              <table class="trade-log-table">
-                <thead><tr><th>Closed</th><th>Trade</th><th>Actual profit</th><th>ROE</th><th>Size</th><th>Bithumb · KRW</th><th>Binance · USDT</th><th>KIMP</th><th>USD/KRW</th><th>Model gross</th></tr></thead>
-                <tbody id="tradeLogRows"><tr><td class="empty-log" colspan="10">Open and close a managed hedge to create the first trading log.</td></tr></tbody>
-              </table>
+            <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Completed trades</div><div class="panel-subtitle">Newest first · strategy profit fixes USD/KRW at entry and reports FX revaluation separately</div></div><div class="panel-meta">Up to 100</div></div>
+            <div class="trade-log-list">
+              <div class="trade-log-head" aria-hidden="true"><span>Trade</span><span>Strategy result</span><span>KIMP move</span><span>Size</span><span>Details</span></div>
+              <div id="tradeLogRows" class="trade-log-rows"><div class="empty-log">Open and close a managed hedge to create the first trading log.</div></div>
             </div>
           </article>
         </section>
@@ -275,6 +233,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script type="module" src="/static/dashboard.mjs"></script>
+  <script type="module" src="/static/dashboard.mjs?v=trade-log-v3"></script>
 </body>
 </html>

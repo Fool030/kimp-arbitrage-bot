@@ -139,6 +139,9 @@ class TradeLog:
     actual_pnl_krw: float | None = None
     roe_pct: float | None = None
     pnl_source: str = "model_estimate"
+    actual_fx_pnl_krw: float | None = None
+    account_pnl_krw: float | None = None
+    deployed_capital_krw: float | None = None
 
 
 class TradeLogStore:
