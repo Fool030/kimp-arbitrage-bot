@@ -920,6 +920,56 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(state["status"]["automation_enabled"])
         self.assertIsNotNone(state["pnl"])
 
+    def test_post_close_accounts_cap_stale_reported_residuals(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            store = PositionStore(Path(temporary) / "position.json")
+            service = TradingService(
+                config,
+                bithumb=ClosingBalanceBithumb(),
+                binance=ClosingBalanceBinance(),
+                fx=AccountFx(),
+                store=store,
+                private_api_enabled=False,
+            )
+            service._market = MarketSnapshot.now(
+                "XRP",
+                Quote(bid=0.5, ask=0.501, last=0.5005),
+                Quote(bid=704, ask=705, last=704.5),
+                Quote(bid=1400, ask=1400, last=1400),
+            )
+            position = PositionState(symbol="XRP")
+            position.open(
+                size=10,
+                bithumb_price=705,
+                binance_price=0.501,
+                usd_krw=1400,
+                source="managed",
+                managed=True,
+            )
+            service._position = position
+            service._futures_account = AccountBinance().fetch_account("XRP")
+            service.executor = Mock()
+            service.executor.close_hedged_position.return_value = CloseExecution(
+                live=True,
+                closed_size=5,
+                spot_closed_size=5,
+                short_closed_size=5,
+                spot_residual_size=5,
+                short_residual_size=5,
+                bithumb_fill_price=704,
+                binance_fill_price=0.501,
+                message="Live hedge closed: 5 XRP",
+            )
+            service.arm_session("ARM 10000 KRW")
+
+            service.close_managed_position(reason="close")
+            state = service.get_state()
+
+        self.assertFalse(state["position"]["is_open"])
+        self.assertIsNone(store.load())
+
     def test_estimated_fill_price_is_saved_as_a_managed_position(self) -> None:
         config = default_config()
         config = replace(config, trading=replace(config.trading, live_trading=True))
@@ -1091,6 +1141,37 @@ risk:
 
         self.assertFalse(state["status"]["session_armed"])
         self.assertEqual(state["risk"]["max_experiment_krw"], 10_000)
+
+    def test_maximum_arm_reports_balance_validation_as_service_error(self) -> None:
+        config = default_config()
+        config = replace(config, trading=replace(config.trading, live_trading=True))
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+            )
+            service._market = MarketSnapshot.now(
+                "XRP",
+                Quote(bid=0.5, ask=0.501, last=0.5005),
+                Quote(bid=704, ask=705, last=704.5),
+                Quote(bid=1400, ask=1400, last=1400),
+            )
+            service._spot_account = SpotAccount(krw_free=10_000, krw_total=10_000)
+            service._futures_account = FuturesAccount(usdt_free=100, usdt_total=100)
+            service.executor = Mock()
+            service.executor.plan_max_open.return_value = OpenOrderPlan(
+                requested_krw=30_000,
+                max_limit_price_krw=705,
+                base_size=20,
+                maximum_spot_spend_krw=20_000,
+                maximum_futures_margin_krw=9_000,
+                maximum_committed_capital_krw=29_000,
+                leverage=2,
+            )
+
+            with self.assertRaisesRegex(ServiceError, "Bithumb free balance"):
+                service.arm_max_session("ARM MAX")
 
     def test_settings_update_is_persisted_and_reloaded(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

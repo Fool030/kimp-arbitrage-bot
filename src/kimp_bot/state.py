@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 
 
 @dataclass
@@ -145,36 +146,39 @@ class TradeLogStore:
 
     def __init__(self, path: str | Path = "data/trading_logs.json") -> None:
         self.path = Path(path)
+        self._lock = threading.RLock()
 
     def load(self, limit: int = 100) -> list[TradeLog]:
         if limit <= 0:
             raise ValueError("trade log limit must be positive")
-        records = self._load_all()
-        return list(reversed(records[-limit:]))
+        with self._lock:
+            records = self._load_all()
+            return list(reversed(records[-limit:]))
 
     def append(self, trade: TradeLog) -> None:
-        records = self._load_all()
-        records.append(trade)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(
-            [asdict(record) for record in records],
-            indent=2,
-            sort_keys=True,
-        )
-        fd, temporary_name = tempfile.mkstemp(
-            dir=self.path.parent,
-            prefix="trading-logs-",
-            text=True,
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as temporary:
-                temporary.write(payload)
-                temporary.flush()
-                os.fsync(temporary.fileno())
-            os.replace(temporary_name, self.path)
-        finally:
-            if os.path.exists(temporary_name):
-                os.unlink(temporary_name)
+        with self._lock:
+            records = self._load_all()
+            records.append(trade)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            payload = json.dumps(
+                [asdict(record) for record in records],
+                indent=2,
+                sort_keys=True,
+            )
+            fd, temporary_name = tempfile.mkstemp(
+                dir=self.path.parent,
+                prefix="trading-logs-",
+                text=True,
+            )
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as temporary:
+                    temporary.write(payload)
+                    temporary.flush()
+                    os.fsync(temporary.fileno())
+                os.replace(temporary_name, self.path)
+            finally:
+                if os.path.exists(temporary_name):
+                    os.unlink(temporary_name)
 
     def _load_all(self) -> list[TradeLog]:
         if not self.path.exists():
