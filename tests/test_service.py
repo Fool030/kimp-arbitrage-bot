@@ -814,6 +814,17 @@ class ServiceTests(unittest.TestCase):
 
             service.close_managed_position(reason="close")
             log = service.get_trade_logs()[0]
+            service.config = replace(
+                service.config,
+                performance=replace(
+                    service.config.performance,
+                    test_mode=True,
+                    initial_capital_krw=20_000,
+                ),
+            )
+            test_mode_log = service.get_trade_logs()[0]
+            service.benchmark = Mock()
+            test_mode_performance = service.get_performance()
 
         self.assertEqual(log["pnl_source"], "constant_fx_balance")
         self.assertEqual(log["balance_before_total_krw"], 114_000_000)
@@ -825,6 +836,18 @@ class ServiceTests(unittest.TestCase):
             log["roe_pct"],
             log["actual_pnl_krw"] / log["deployed_capital_krw"] * 100,
         )
+        self.assertEqual(test_mode_log["roe_mode"], "deployed_capital")
+        self.assertEqual(
+            test_mode_log["roe_capital_krw"],
+            test_mode_log["deployed_capital_krw"],
+        )
+        self.assertAlmostEqual(
+            test_mode_log["roe_pct"],
+            test_mode_log["actual_pnl_krw"] / test_mode_log["deployed_capital_krw"] * 100,
+        )
+        self.assertEqual(test_mode_performance["summary"]["actual_trade_count"], 0)
+        self.assertEqual(test_mode_performance["summary"]["excluded_trade_count"], 1)
+        service.benchmark.fetch_closes.assert_not_called()
 
     def test_repeated_identical_error_sends_one_notification(self) -> None:
         notifier = RecordingNotifier()

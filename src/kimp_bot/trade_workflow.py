@@ -61,6 +61,7 @@ class CloseTradeRequest:
     position: PositionState
     reason: str
     settings: TradingConfig
+    roe_initial_capital_krw: float | None = None
 
 
 @dataclass(frozen=True)
@@ -237,6 +238,7 @@ class ManagedTradeWorkflow:
             estimated_fee_bps_per_leg=request.settings.estimated_fee_bps_per_leg,
             default_leverage=request.settings.leverage,
             balance_after=balance_after,
+            roe_initial_capital_krw=request.roe_initial_capital_krw,
         )
         position_after = replace(request.position)
         if execution.residual_size > 0:

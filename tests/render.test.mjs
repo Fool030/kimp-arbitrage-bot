@@ -132,6 +132,24 @@ test('trade log renders compact summaries with expandable execution and model de
   assert.match(textOf(details), /−₩552/);
 });
 
+test('trade log labels fixed-initial-capital test ROE', () => {
+  const documentRef = fakeDocument();
+  const renderer = createDashboardRenderer(documentRef, {});
+  const trade = {
+    ...fixedFxTrade(),
+    roe_pct: -118.65,
+    roe_capital_krw: 20000,
+    roe_mode: 'initial_capital_test',
+  };
+
+  renderer.renderTradeLogs([trade]);
+
+  const entry = documentRef.getElementById('tradeLogRows').children[0];
+  assert.match(textOf(entry.children[0]), /TEST ROE/);
+  assert.match(textOf(entry.children[1]), /Test ROE basis/);
+  assert.match(documentRef.getElementById('logCapitalCaption').textContent, /20,000/);
+});
+
 test('trade log labels prior account-balance records as legacy FX-included results', () => {
   const documentRef = fakeDocument();
   const renderer = createDashboardRenderer(documentRef, {});

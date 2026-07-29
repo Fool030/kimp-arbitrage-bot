@@ -24,6 +24,8 @@ class ConfigTests(unittest.TestCase):
             config.risk.max_experiment_krw,
         )
         self.assertFalse(config.trading.live_trading)
+        self.assertFalse(config.performance.test_mode)
+        self.assertEqual(config.performance.initial_capital_krw, 20_000)
         self.assertFalse(hasattr(config.risk, "require_session_arm"))
         self.assertFalse(hasattr(config, "binance_market_type"))
         self.assertFalse(hasattr(config, "bithumb_market_type"))
@@ -78,6 +80,29 @@ class ConfigTests(unittest.TestCase):
                     risk=replace(config.risk, short_roe_force_close_pct=-60),
                 )
             )
+        with self.assertRaisesRegex(ValueError, "initial_capital_krw must be positive"):
+            _validate(
+                replace(
+                    config,
+                    performance=replace(
+                        config.performance,
+                        initial_capital_krw=0,
+                    ),
+                )
+            )
+
+    def test_performance_test_mode_is_loaded_with_fixed_initial_capital(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            config_path = Path(temporary) / "settings.yaml"
+            config_path.write_text(
+                "performance:\n  test_mode: true\n  initial_capital_krw: 20000\n",
+                encoding="utf-8",
+            )
+
+            config = load_config(config_path)
+
+        self.assertTrue(config.performance.test_mode)
+        self.assertEqual(config.performance.initial_capital_krw, 20_000)
 
     def test_telegram_credentials_are_loaded_from_environment(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

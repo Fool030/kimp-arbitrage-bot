@@ -17,6 +17,7 @@ def build_trade_log(
     estimated_fee_bps_per_leg: float,
     default_leverage: int,
     balance_after: AccountEquitySnapshot | None = None,
+    roe_initial_capital_krw: float | None = None,
     closed_at: str | None = None,
     trade_id: str | None = None,
 ) -> TradeLog:
@@ -47,9 +48,7 @@ def build_trade_log(
         estimated_fees_krw=turnover * fee_rate,
     )
     capital_krw = result.closed_size * (entry_bithumb + (entry_binance * entry_fx / leverage))
-    deployed_capital_krw = position.size * (
-        entry_bithumb + (entry_binance * entry_fx / leverage)
-    )
+    deployed_capital_krw = position.size * (entry_bithumb + (entry_binance * entry_fx / leverage))
     entry_kimp = position.entry_kimp_pct
     if entry_kimp is None:
         entry_kimp = calculate_kimp_pct(entry_bithumb, entry_binance, entry_fx)
@@ -57,6 +56,9 @@ def build_trade_log(
     actual_fx_pnl = None
     account_pnl = None
     roe_pct = None
+    roe_capital_krw = (
+        roe_initial_capital_krw if roe_initial_capital_krw is not None else deployed_capital_krw
+    )
     balance_before_values = (
         position.balance_baseline_bithumb_krw,
         position.balance_baseline_binance_usdt,
@@ -65,17 +67,13 @@ def build_trade_log(
     )
     if balance_after is not None and all(value is not None for value in balance_before_values):
         fixed_fx = position.balance_baseline_usd_krw
-        actual_pnl = (
-            balance_after.bithumb_equity_krw - position.balance_baseline_bithumb_krw
-        ) + (
+        actual_pnl = (balance_after.bithumb_equity_krw - position.balance_baseline_bithumb_krw) + (
             balance_after.binance_equity_usdt - position.balance_baseline_binance_usdt
         ) * fixed_fx
-        actual_fx_pnl = balance_after.binance_equity_usdt * (
-            balance_after.usd_krw - fixed_fx
-        )
+        actual_fx_pnl = balance_after.binance_equity_usdt * (balance_after.usd_krw - fixed_fx)
         account_pnl = balance_after.total_equity_krw - position.balance_baseline_total_krw
-        if deployed_capital_krw > 0:
-            roe_pct = actual_pnl / deployed_capital_krw * 100
+        if roe_capital_krw > 0:
+            roe_pct = actual_pnl / roe_capital_krw * 100
     return TradeLog(
         id=trade_id or uuid4().hex,
         symbol=snapshot.symbol,
@@ -123,4 +121,8 @@ def build_trade_log(
         actual_fx_pnl_krw=actual_fx_pnl,
         account_pnl_krw=account_pnl,
         deployed_capital_krw=deployed_capital_krw,
+        roe_capital_krw=roe_capital_krw,
+        roe_mode=(
+            "initial_capital_test" if roe_initial_capital_krw is not None else "deployed_capital"
+        ),
     )

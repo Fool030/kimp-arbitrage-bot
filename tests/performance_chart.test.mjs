@@ -98,3 +98,19 @@ test('monthly series includes a zero-trade month', () => {
   );
   assert.match(result.series[2].period_label, /0 trades$/);
 });
+
+test('fixed-initial-capital test ROE adds trade contributions without compounding', () => {
+  const result = buildPerformanceChartSeries(
+    [
+      baseline,
+      point('2026-07-21T12:00:00+09:00', 1000, 5),
+      point('2026-07-22T12:00:00+09:00', 1000, 5),
+    ],
+    'day',
+    '2026-07-21',
+    '2026-07-22',
+    'initial_capital_test',
+  );
+
+  assert.equal(result.series.at(-1).cumulative_roe_pct, 10);
+});

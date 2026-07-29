@@ -80,5 +80,25 @@ def test_trade_log_separates_constant_fx_profit_from_account_fx_movement() -> No
     assert trade.roe_pct is not None
     assert trade.deployed_capital_krw == 2 * trade.capital_krw
     assert isclose(trade.roe_pct, 1_900 / trade.deployed_capital_krw * 100)
+    assert trade.roe_capital_krw == trade.deployed_capital_krw
+    assert trade.roe_mode == "deployed_capital"
     assert trade.pnl_source == "constant_fx_balance"
     assert trade.close_reason == "close"
+
+    test_mode_trade = build_trade_log(
+        snapshot=market,
+        result=result,
+        position=position,
+        reason="close",
+        estimated_fee_bps_per_leg=4,
+        default_leverage=1,
+        balance_after=balance_after,
+        roe_initial_capital_krw=20_000,
+        closed_at="2026-07-26T00:00:02+00:00",
+        trade_id="trade-test-mode",
+    )
+
+    assert test_mode_trade.deployed_capital_krw == trade.deployed_capital_krw
+    assert test_mode_trade.roe_capital_krw == 20_000
+    assert test_mode_trade.roe_mode == "initial_capital_test"
+    assert isclose(test_mode_trade.roe_pct, 1_900 / 20_000 * 100)

@@ -142,6 +142,8 @@ class TradeLog:
     actual_fx_pnl_krw: float | None = None
     account_pnl_krw: float | None = None
     deployed_capital_krw: float | None = None
+    roe_capital_krw: float | None = None
+    roe_mode: str = "deployed_capital"
 
 
 class TradeLogStore:

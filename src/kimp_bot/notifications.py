@@ -278,12 +278,21 @@ class NotificationFormatter:
         )
         actual_block = ""
         if trade_log.actual_pnl_krw is not None and trade_log.roe_pct is not None:
+            roe_basis = (
+                f"{cls._line('테스트 ROE 기준', f'{trade_log.roe_capital_krw:,.0f} KRW')}\n"
+                if (
+                    trade_log.roe_mode == "initial_capital_test"
+                    and trade_log.roe_capital_krw is not None
+                )
+                else ""
+            )
             actual_block = (
                 "💳 <b>실제 잔고 · 진입 환율 고정</b>\n"
                 f"{cls._line('김프 거래 손익', f'{trade_log.actual_pnl_krw:+,.0f} KRW')}\n"
                 f"{cls._line('환율 손익', f'{trade_log.actual_fx_pnl_krw:+,.0f} KRW')}\n"
                 f"{cls._line('총자산 변화', f'{trade_log.account_pnl_krw:+,.0f} KRW')}\n"
                 f"{cls._line('투입자본', f'{trade_log.deployed_capital_krw:,.0f} KRW')}\n"
+                f"{roe_basis}"
                 f"{cls._line('거래 ROE', f'{trade_log.roe_pct:+.4f}%')}\n\n"
             )
         risk_block = ""

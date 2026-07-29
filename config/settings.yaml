@@ -1,9 +1,9 @@
 trading:
   symbol: XRP
-  order_amount_krw: 4150000
+  order_amount_krw: 20000
   poll_interval_seconds: 3
-  entry_kimp_below_pct: 0.5
-  exit_kimp_above_pct: 1.5
+  entry_kimp_below_pct: 0
+  exit_kimp_above_pct: 1
   stop_loss_enabled: false
   stop_loss_kimp_below_pct: -1.5
   leverage: 2
@@ -13,7 +13,7 @@ trading:
   auto_trade: false
   live_trading: true
 risk:
-  max_experiment_krw: 4150000
+  max_experiment_krw: 20000
   max_daily_entries: 3
   min_krw_balance: 5000
   min_usdt_balance: 5
@@ -23,3 +23,6 @@ risk:
   margin_ratio_force_close_pct: 85
   short_roe_warning_pct: -70
   short_roe_force_close_pct: -85
+performance:
+  test_mode: true
+  initial_capital_krw: 20000

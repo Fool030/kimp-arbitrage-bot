@@ -57,7 +57,7 @@ function performanceBuckets(startDate, endDate, granularity) {
   return buckets;
 }
 
-function buildPerformanceChartSeries(points, granularity, startDate, endDate) {
+function buildPerformanceChartSeries(points, granularity, startDate, endDate, roeMode = 'deployed_capital') {
   const intervals = points.slice(1).filter(point => {
     const key = localDateKey(point.timestamp);
     return key && (!startDate || key >= startDate) && (!endDate || key <= endDate);
@@ -73,18 +73,20 @@ function buildPerformanceChartSeries(points, granularity, startDate, endDate) {
   });
   const benchmarkPoints = intervals.length ? intervals : points.slice(1);
   const hasBenchmark = benchmarkPoints.length > 0 && benchmarkPoints.every(point => point.benchmark_period_profit_krw != null && Number.isFinite(Number(point.benchmark_period_profit_krw)) && point.benchmark_period_roe_pct != null && Number.isFinite(Number(point.benchmark_period_roe_pct)));
-  let actualProfit = 0; let actualFactor = 1; let benchmarkProfit = 0; let benchmarkFactor = 1;
+  let actualProfit = 0; let actualFactor = 1; let actualRoe = 0; let benchmarkProfit = 0; let benchmarkFactor = 1;
   const series = [{timestamp: `${firstDate}T00:00:00`, axis_label: 'Start', period_label: 'Selected range start', cumulative_profit_krw: 0, cumulative_roe_pct: 0, benchmark_cumulative_profit_krw: hasBenchmark ? 0 : null, benchmark_cumulative_roe_pct: hasBenchmark ? 0 : null}];
   buckets.forEach(bucket => {
     bucket.items.forEach(point => {
-      actualProfit += Number(point.trade_profit_krw || 0); actualFactor *= 1 + Number(point.trade_roe_pct || 0) / 100;
+      actualProfit += Number(point.trade_profit_krw || 0);
+      if (roeMode === 'initial_capital_test') actualRoe += Number(point.trade_roe_pct || 0);
+      else actualFactor *= 1 + Number(point.trade_roe_pct || 0) / 100;
       if (hasBenchmark) { benchmarkProfit += Number(point.benchmark_period_profit_krw); benchmarkFactor *= 1 + Number(point.benchmark_period_roe_pct) / 100; }
     });
     const timestamp = bucket.items.length ? bucket.items[bucket.items.length - 1].timestamp : `${bucket.key}${granularity === 'month' ? '-01' : ''}T00:00:00`;
     series.push({
       timestamp, axis_label: bucket.axisLabel, axis_sublabel: bucket.axisSublabel,
       period_label: `${bucket.periodLabel} · ${bucket.items.length} trade${bucket.items.length === 1 ? '' : 's'}`,
-      cumulative_profit_krw: actualProfit, cumulative_roe_pct: (actualFactor - 1) * 100,
+      cumulative_profit_krw: actualProfit, cumulative_roe_pct: roeMode === 'initial_capital_test' ? actualRoe : (actualFactor - 1) * 100,
       benchmark_cumulative_profit_krw: hasBenchmark ? benchmarkProfit : null,
       benchmark_cumulative_roe_pct: hasBenchmark ? (benchmarkFactor - 1) * 100 : null
     });

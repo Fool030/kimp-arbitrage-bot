@@ -86,6 +86,7 @@ class _CloseTradeIntent:
     reason: str
     emergency: bool
     settings: TradingConfig
+    roe_initial_capital_krw: float | None
     liquidation_risk: BinanceLiquidationRisk | None
     notifications: tuple[str, ...] = ()
 
@@ -967,6 +968,11 @@ class TradingService:
             reason=reason,
             emergency=emergency,
             settings=self.settings,
+            roe_initial_capital_krw=(
+                self.config.performance.initial_capital_krw
+                if self.config.performance.test_mode
+                else None
+            ),
             liquidation_risk=self._liquidation_risk,
             notifications=tuple(notifications),
         )
@@ -986,6 +992,7 @@ class TradingService:
                     position=position_before,
                     reason=reason,
                     settings=intent.settings,
+                    roe_initial_capital_krw=intent.roe_initial_capital_krw,
                 ),
                 self.executor,
             )
@@ -1146,13 +1153,36 @@ class TradingService:
         return snapshot.to_dict()
 
     def get_trade_logs(self, limit: int = 100) -> list[dict[str, Any]]:
-        return [asdict(item) for item in self.trade_log_store.load(limit=limit)]
+        initial_capital = (
+            self.config.performance.initial_capital_krw
+            if self.config.performance.test_mode
+            else None
+        )
+        records = []
+        for item in self.trade_log_store.load(limit=limit):
+            record = asdict(item)
+            if item.pnl_source == "constant_fx_balance" and item.actual_pnl_krw is not None:
+                use_test_roe = (
+                    initial_capital is not None and item.roe_mode == "initial_capital_test"
+                )
+                roe_capital = initial_capital if use_test_roe else item.deployed_capital_krw
+                if roe_capital is not None and roe_capital > 0:
+                    record["roe_pct"] = item.actual_pnl_krw / roe_capital * 100
+                    record["roe_capital_krw"] = roe_capital
+                    record["roe_mode"] = (
+                        "initial_capital_test" if use_test_roe else "deployed_capital"
+                    )
+            records.append(record)
+        return records
 
     def get_performance(self, limit: int = 500) -> dict[str, Any]:
         trades = self.trade_log_store.load(limit=limit)
         closes = None
         benchmark_error = None
-        if has_actual_trades(trades):
+        if has_actual_trades(
+            trades,
+            test_mode_only=self.config.performance.test_mode,
+        ):
             try:
                 closes = self.benchmark.fetch_closes()
             except Exception as exc:
@@ -1161,6 +1191,11 @@ class TradingService:
             trades,
             benchmark_closes=closes,
             benchmark_error=benchmark_error,
+            initial_capital_krw=(
+                self.config.performance.initial_capital_krw
+                if self.config.performance.test_mode
+                else None
+            ),
         )
 
     def _set_automation_state_locked(

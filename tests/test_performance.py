@@ -9,6 +9,7 @@ from kimp_bot.performance import (
     BenchmarkClose,
     YahooSp500Client,
     build_performance_report,
+    has_actual_trades,
 )
 from kimp_bot.state import TradeLog
 
@@ -23,8 +24,10 @@ def actual_trade(
     capital_krw: float | None = None,
     before_usd_krw: float = 1400.0,
     after_usd_krw: float = 1400.0,
+    roe_mode: str = "deployed_capital",
 ) -> TradeLog:
     deployed_capital_krw = capital_krw or before_total_krw
+    roe_capital_krw = 20_000 if roe_mode == "initial_capital_test" else deployed_capital_krw
     return TradeLog(
         id=identifier,
         symbol="XRP",
@@ -59,9 +62,11 @@ def actual_trade(
         balance_before_usd_krw=before_usd_krw,
         balance_after_usd_krw=after_usd_krw,
         actual_pnl_krw=actual_pnl_krw,
-        roe_pct=actual_pnl_krw / deployed_capital_krw * 100,
+        roe_pct=actual_pnl_krw / roe_capital_krw * 100,
         pnl_source="constant_fx_balance",
         deployed_capital_krw=deployed_capital_krw,
+        roe_capital_krw=roe_capital_krw,
+        roe_mode=roe_mode,
     )
 
 
@@ -137,6 +142,70 @@ class PerformanceReportTests(unittest.TestCase):
 
         self.assertAlmostEqual(report["summary"]["overall_roe_pct"], 10.0)
         self.assertEqual(report["series"][-1]["starting_capital_krw"], 10_000_000)
+
+    def test_test_mode_uses_cumulative_profit_over_fixed_initial_capital(self) -> None:
+        trades = [
+            actual_trade(
+                "historical-live-trade",
+                before_at="2026-06-29T00:00:00+00:00",
+                after_at="2026-06-30T00:00:00+00:00",
+                before_total_krw=100_000_000,
+                actual_pnl_krw=50_000,
+            ),
+            actual_trade(
+                "first",
+                before_at="2026-07-01T00:00:00+00:00",
+                after_at="2026-07-02T00:00:00+00:00",
+                before_total_krw=100_000_000,
+                capital_krw=10_000_000,
+                actual_pnl_krw=1_000,
+                roe_mode="initial_capital_test",
+            ),
+            actual_trade(
+                "second",
+                before_at="2026-07-03T00:00:00+00:00",
+                after_at="2026-07-04T00:00:00+00:00",
+                before_total_krw=100_001_000,
+                capital_krw=12_000_000,
+                actual_pnl_krw=1_000,
+                roe_mode="initial_capital_test",
+            ),
+        ]
+
+        report = build_performance_report(trades, initial_capital_krw=20_000)
+
+        self.assertTrue(has_actual_trades(trades, test_mode_only=True))
+        self.assertEqual(report["roe"]["mode"], "initial_capital_test")
+        self.assertEqual(report["summary"]["actual_trade_count"], 2)
+        self.assertEqual(report["summary"]["excluded_trade_count"], 1)
+        self.assertEqual(report["summary"]["starting_capital_krw"], 20_000)
+        self.assertAlmostEqual(report["summary"]["overall_roe_pct"], 10.0)
+        self.assertAlmostEqual(report["series"][1]["cumulative_roe_pct"], 5.0)
+        self.assertAlmostEqual(report["series"][2]["cumulative_roe_pct"], 10.0)
+        self.assertEqual(report["series"][2]["starting_capital_krw"], 20_000)
+
+    def test_test_mode_excludes_historical_balance_backed_trades(self) -> None:
+        historical = actual_trade(
+            "historical-live-trade",
+            before_at="2026-07-26T00:00:00+00:00",
+            after_at="2026-07-27T00:00:00+00:00",
+            before_total_krw=4_900_000,
+            actual_pnl_krw=-15_752,
+        )
+
+        report = build_performance_report(
+            [historical],
+            initial_capital_krw=20_000,
+        )
+
+        self.assertFalse(has_actual_trades([historical], test_mode_only=True))
+        self.assertEqual(report["summary"]["actual_trade_count"], 0)
+        self.assertEqual(report["summary"]["excluded_trade_count"], 1)
+        self.assertEqual(report["series"], [])
+
+    def test_rejects_non_positive_test_initial_capital(self) -> None:
+        with self.assertRaisesRegex(ValueError, "must be positive"):
+            build_performance_report([], initial_capital_krw=0)
 
     def test_uses_intraday_sp500_levels_for_a_trade_within_one_calendar_day(self) -> None:
         trade = actual_trade(

@@ -237,7 +237,13 @@ export function createDashboardRenderer(
     const totalNet = actualItems.reduce((sum, item) => sum + Number(item.actual_pnl_krw), 0);
     const wins = actualItems.filter(item => Number(item.actual_pnl_krw) > 0).length;
     const winRate = actualItems.length ? wins / actualItems.length * 100 : null;
-    const totalReturn = actualItems.length ? (actualItems.reduce((factor, item) => factor * (1 + Number(item.roe_pct) / 100), 1) - 1) * 100 : null;
+    const testRoeMode = actualItems.length > 0 && actualItems.every(item => item.roe_mode === 'initial_capital_test');
+    const testInitialCapital = testRoeMode ? Number(actualItems[0].roe_capital_krw) : null;
+    const totalReturn = actualItems.length ? (
+      testRoeMode
+        ? totalNet / testInitialCapital * 100
+        : (actualItems.reduce((factor, item) => factor * (1 + Number(item.roe_pct) / 100), 1) - 1) * 100
+    ) : null;
     set('logTradeCount', String(items.length));
     set('logTradeCountCaption', items.length ? `${items.filter(item => item.residual_size > 0).length} partial · ${items.length - items.filter(item => item.residual_size > 0).length} fully closed` : 'No completed trades');
     set('logNetPnl', krw(totalNet)); tone('logNetPnl', totalNet);
@@ -245,7 +251,11 @@ export function createDashboardRenderer(
     set('logWinRate', winRate == null ? '—' : `${fmt(winRate, 1)}%`);
     set('logWinRateCaption', actualItems.length ? `${wins} winning · ${actualItems.length - wins} non-winning` : 'No realized outcomes');
     set('logReturn', totalReturn == null ? '—' : pct(totalReturn)); tone('logReturn', totalReturn);
-    set('logCapitalCaption', actualItems.length ? 'Compounded from deployed capital per trade' : 'Time-weighted from deployed capital');
+    set('logCapitalCaption', actualItems.length ? (
+      testRoeMode
+        ? `Test mode · ${krw(testInitialCapital)} initial capital`
+        : 'Compounded from deployed capital per trade'
+    ) : 'Time-weighted from deployed capital');
 
     const root = $('tradeLogRows'); root.replaceChildren();
     if (!items.length) {
@@ -286,6 +296,7 @@ export function createDashboardRenderer(
     items.forEach((item, index) => {
       const hasActual = item.pnl_source === 'constant_fx_balance' && item.actual_pnl_krw != null && item.roe_pct != null;
       const hasLegacyActual = item.pnl_source === 'account_balance' && item.actual_pnl_krw != null && item.roe_pct != null;
+      const isTestRoe = hasActual && item.roe_mode === 'initial_capital_test';
       const resultPnl = hasActual || hasLegacyActual ? item.actual_pnl_krw : item.net_pnl_krw;
       const resultRoe = hasActual || hasLegacyActual ? item.roe_pct : item.return_pct;
       const kimpDelta = Number(item.exit_kimp_pct) - Number(item.entry_kimp_pct);
@@ -304,6 +315,7 @@ export function createDashboardRenderer(
       addBadge(badges, String(item.mode).toUpperCase(), `trade-mode ${item.mode}`);
       addBadge(badges, item.residual_size > 0 ? 'PARTIAL' : 'FULL CLOSE', 'trade-state');
       addBadge(badges, hasActual ? 'FIXED FX' : hasLegacyActual ? 'LEGACY · FX INCLUDED' : 'MODEL', hasActual ? 'fixed-fx' : hasLegacyActual ? 'legacy' : 'model');
+      if (isTestRoe) addBadge(badges, 'TEST ROE', 'trade-state');
       tradeCell.append(badges);
       const timestamp = documentRef.createElement('time'); timestamp.className = 'trade-time'; timestamp.dateTime = item.closed_at;
       timestamp.textContent = `${closed.toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'})} · ${closed.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})}`;
@@ -348,6 +360,7 @@ export function createDashboardRenderer(
         {label: 'FX revaluation', value: krw(item.actual_fx_pnl_krw), tone: item.actual_fx_pnl_krw},
         {label: 'Account change', value: krw(item.account_pnl_krw), tone: item.account_pnl_krw},
         {label: 'Deployed capital', value: krw(item.deployed_capital_krw)},
+        ...(isTestRoe ? [{label: 'Test ROE basis', value: krw(item.roe_capital_krw)}] : []),
       ] : hasLegacyActual ? [
         {label: 'Account change', value: krw(item.actual_pnl_krw), tone: item.actual_pnl_krw},
         {label: 'Starting equity', value: krw(item.balance_before_total_krw)},
@@ -362,7 +375,11 @@ export function createDashboardRenderer(
       detailGrid.append(makeDetailSection(
         hasActual ? 'Actual attribution' : hasLegacyActual ? 'Legacy outcome' : 'Estimated outcome',
         actualRows,
-        hasActual ? 'Strategy profit fixes USD/KRW at entry; FX revaluation remains separate.' : hasLegacyActual ? 'Closing-FX account result retained for history and excluded from constant-FX performance.' : 'Actual account snapshots were unavailable for this trade.',
+        hasActual ? (
+          isTestRoe
+            ? 'Strategy profit fixes USD/KRW at entry; ROE uses the configured test initial capital.'
+            : 'Strategy profit fixes USD/KRW at entry; FX revaluation remains separate.'
+        ) : hasLegacyActual ? 'Closing-FX account result retained for history and excluded from constant-FX performance.' : 'Actual account snapshots were unavailable for this trade.',
       ));
       detailGrid.append(makeDetailSection('Model attribution', [
         {label: 'Spot', value: krw(item.spot_pnl_krw), tone: item.spot_pnl_krw},
@@ -406,9 +423,10 @@ export function createDashboardRenderer(
     if (!performanceReport) return;
     const granularity = $('performanceGranularity').value; const start = $('performanceStart').value; const end = $('performanceEnd').value;
     const invalidRange = Boolean(start && end && start > end);
-    const result = invalidRange ? {series: [], tradeCount: 0, periodCount: 0} : buildPerformanceChartSeries(performanceReport.series || [], granularity, start, end);
+    const result = invalidRange ? {series: [], tradeCount: 0, periodCount: 0} : buildPerformanceChartSeries(performanceReport.series || [], granularity, start, end, performanceReport.roe?.mode);
     const intervalLabels = {day: 'day', week: 'week (Monday start)', month: 'month'};
-    set('performanceRoeChartSubtitle', `Time-weighted return by ${intervalLabels[granularity]}; selected range rebased to zero`);
+    const testRoeMode = performanceReport.roe?.mode === 'initial_capital_test';
+    set('performanceRoeChartSubtitle', `${testRoeMode ? 'Initial-capital' : 'Time-weighted'} return by ${intervalLabels[granularity]}; selected range rebased to zero`);
     set('performanceProfitChartSubtitle', `Actual KRW profit by ${intervalLabels[granularity]}; selected range rebased to zero`);
     const emptyMessage = invalidRange ? 'The start date must not be after the end date.' : 'No balance-backed trades in the selected range.';
     renderLineChart('performanceRoeChart', result.series, 'cumulative_roe_pct', 'benchmark_cumulative_roe_pct', value => pct(value), (value, step) => {
@@ -483,21 +501,29 @@ export function createDashboardRenderer(
   }
 
   function renderPerformance(report) {
-    const summary = report.summary; const points = report.series || []; const benchmark = report.benchmark || {};
+    const summary = report.summary; const points = report.series || []; const benchmark = report.benchmark || {}; const roe = report.roe || {};
+    const testRoeMode = roe.mode === 'initial_capital_test';
+    const initialCapital = Number(roe.initial_capital_krw);
     set('performanceProfit', krw(summary.total_profit_krw)); tone('performanceProfit', summary.total_profit_krw);
     set('performanceProfitCaption', summary.actual_trade_count ? `${summary.actual_trade_count} constant-FX interval${summary.actual_trade_count === 1 ? '' : 's'} · ${summary.excluded_trade_count} excluded` : 'No constant-FX trades yet');
     set('performanceRoe', summary.overall_roe_pct == null ? '—' : pct(summary.overall_roe_pct)); tone('performanceRoe', summary.overall_roe_pct);
+    set('performanceRoeCaption', testRoeMode ? `Test mode · ${krw(initialCapital)} initial capital` : 'Time-weighted across deployed trade capital');
     set('benchmarkProfit', summary.benchmark_profit_krw == null ? '—' : krw(summary.benchmark_profit_krw)); tone('benchmarkProfit', summary.benchmark_profit_krw);
-    set('benchmarkReturnCaption', summary.benchmark_roe_pct == null ? 'Daily benchmark unavailable for the full period' : `${pct(summary.benchmark_roe_pct)} · same balance and intervals`);
+    set('benchmarkReturnCaption', summary.benchmark_roe_pct == null ? 'Daily benchmark unavailable for the full period' : `${pct(summary.benchmark_roe_pct)} · same ${testRoeMode ? 'initial capital' : 'balance'} and intervals`);
     set('outperformance', summary.outperformance_pct == null ? '—' : pct(summary.outperformance_pct)); tone('outperformance', summary.outperformance_pct);
+    set('outperformanceCaption', testRoeMode ? 'Initial-capital ROE minus S&P 500' : 'Strategy ROE minus S&P 500');
+    set('performanceDescription', testRoeMode ? `Test-mode ROE uses a fixed ${krw(initialCapital)} initial capital while strategy profit remains balance-backed.` : 'Track constant-FX balance profit and deployed-capital ROE without mixing exchange-rate revaluation into strategy results.');
+    set('performanceCapitalHeader', testRoeMode ? 'Test ROE basis' : 'Deployed capital');
     set('performanceCoverage', summary.actual_trade_count ? `${summary.actual_trade_count} included · ${summary.excluded_trade_count} excluded` : 'No data');
     performanceReport = report; configurePerformanceControls(points); renderPerformanceCharts();
 
     const method = $('performanceMethod'); method.replaceChildren();
-    method.append(documentRef.createTextNode('Profit converts the Binance balance change at the entry USD/KRW rate, while ROE uses deployed trade capital. FX revaluation is reported separately. '));
+    method.append(documentRef.createTextNode(testRoeMode
+      ? `Profit converts the Binance balance change at the entry USD/KRW rate, while cumulative ROE divides total strategy profit by the fixed ${krw(initialCapital)} test initial capital. FX revaluation is reported separately. `
+      : 'Profit converts the Binance balance change at the entry USD/KRW rate, while ROE uses deployed trade capital. FX revaluation is reported separately. '));
     if (benchmark.source_url) {
       const link = documentRef.createElement('a'); link.href = benchmark.source_url; link.target = '_blank'; link.rel = 'noreferrer'; link.textContent = `${benchmark.source} ${String(benchmark.frequency || 'index close').toLowerCase()}`;
-      method.append(link, documentRef.createTextNode(' uses the same deployed capital and holding interval without currency conversion; dividends and trading costs are excluded.'));
+      method.append(link, documentRef.createTextNode(` uses the same ${testRoeMode ? 'initial capital' : 'deployed capital'} and holding interval without currency conversion; dividends and trading costs are excluded.`));
     }
     if (benchmark.error) method.append(documentRef.createTextNode(` Benchmark unavailable: ${benchmark.error}`));
 

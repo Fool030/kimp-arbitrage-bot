@@ -136,12 +136,12 @@
         </section>
 
         <section id="performanceView" class="view-panel" role="tabpanel" aria-labelledby="performanceTab" data-view-panel="performance" hidden>
-          <div class="view-heading"><h1>Overall performance</h1><p>Track constant-FX balance profit and deployed-capital ROE without mixing exchange-rate revaluation into strategy results.</p></div>
+          <div class="view-heading"><h1>Overall performance</h1><p id="performanceDescription">Track constant-FX balance profit and ROE without mixing exchange-rate revaluation into strategy results.</p></div>
           <section class="performance-summary" aria-label="Overall performance summary">
             <article class="summary-card"><div class="summary-title">Strategy profit</div><div id="performanceProfit" class="summary-value">₩0</div><div id="performanceProfitCaption" class="summary-caption">No constant-FX trades yet</div></article>
-            <article class="summary-card"><div class="summary-title">Overall ROE</div><div id="performanceRoe" class="summary-value">—</div><div class="summary-caption">Time-weighted across deployed trade capital</div></article>
+            <article class="summary-card"><div class="summary-title">Overall ROE</div><div id="performanceRoe" class="summary-value">—</div><div id="performanceRoeCaption" class="summary-caption">Time-weighted across deployed trade capital</div></article>
             <article class="summary-card"><div class="summary-title">S&amp;P 500 equivalent</div><div id="benchmarkProfit" class="summary-value">—</div><div id="benchmarkReturnCaption" class="summary-caption">Same capital and holding intervals</div></article>
-            <article class="summary-card"><div class="summary-title">Return difference</div><div id="outperformance" class="summary-value">—</div><div class="summary-caption">Strategy ROE minus S&amp;P 500</div></article>
+            <article class="summary-card"><div class="summary-title">Return difference</div><div id="outperformance" class="summary-value">—</div><div id="outperformanceCaption" class="summary-caption">Strategy ROE minus S&amp;P 500</div></article>
           </section>
           <section class="panel performance-controls" aria-label="Performance chart controls">
             <div class="performance-control"><label for="performanceGranularity">Group by</label><select id="performanceGranularity"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select></div>
@@ -164,7 +164,7 @@
             <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Balance-backed intervals</div><div class="panel-subtitle">Exact profit and denominator behind each point</div></div><div id="performanceCoverage" class="panel-meta">No data</div></div>
             <div class="performance-table-wrap">
               <table class="performance-table">
-                <thead><tr><th>Closed</th><th>Symbol</th><th>Deployed capital</th><th>Strategy profit</th><th>ROE</th><th>S&amp;P 500 return</th></tr></thead>
+                <thead><tr><th>Closed</th><th>Symbol</th><th id="performanceCapitalHeader">Deployed capital</th><th>Strategy profit</th><th>ROE</th><th>S&amp;P 500 return</th></tr></thead>
                 <tbody id="performanceRows"><tr><td class="empty-log" colspan="6">Complete a live trade with both account snapshots to begin performance tracking.</td></tr></tbody>
               </table>
             </div>

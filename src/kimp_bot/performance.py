@@ -61,8 +61,15 @@ class YahooSp500Client:
         return sorted(closes, key=_close_timestamp)
 
 
-def has_actual_trades(trades: Sequence[TradeLog]) -> bool:
-    return any(_is_actual_trade(trade) for trade in trades)
+def has_actual_trades(
+    trades: Sequence[TradeLog],
+    *,
+    test_mode_only: bool = False,
+) -> bool:
+    return any(
+        _is_actual_trade(trade) and (not test_mode_only or trade.roe_mode == "initial_capital_test")
+        for trade in trades
+    )
 
 
 def build_performance_report(
@@ -70,9 +77,21 @@ def build_performance_report(
     *,
     benchmark_closes: Sequence[BenchmarkClose] | None = None,
     benchmark_error: str | None = None,
+    initial_capital_krw: float | None = None,
 ) -> dict:
+    if initial_capital_krw is not None and initial_capital_krw <= 0:
+        raise ValueError("initial_capital_krw must be positive")
+    roe_metadata = {
+        "mode": ("initial_capital_test" if initial_capital_krw is not None else "deployed_capital"),
+        "initial_capital_krw": initial_capital_krw,
+    }
     ordered = sorted(
-        (trade for trade in trades if _is_actual_trade(trade)),
+        (
+            trade
+            for trade in trades
+            if _is_actual_trade(trade)
+            and (initial_capital_krw is None or trade.roe_mode == "initial_capital_test")
+        ),
         key=lambda trade: _timestamp(trade.balance_after_at or trade.closed_at),
     )
     excluded_count = len(trades) - len(ordered)
@@ -92,6 +111,7 @@ def build_performance_report(
             },
             "series": [],
             "benchmark": _benchmark_metadata(False, False, 0, benchmark_error),
+            "roe": roe_metadata,
         }
 
     closes = sorted(benchmark_closes or [], key=_close_timestamp)
@@ -103,6 +123,9 @@ def build_performance_report(
     benchmark_complete = bool(closes)
     benchmark_matched = 0
     first = ordered[0]
+    first_capital = (
+        initial_capital_krw if initial_capital_krw is not None else first.deployed_capital_krw
+    )
     series = [
         {
             "timestamp": first.balance_before_at or first.opened_at,
@@ -111,7 +134,7 @@ def build_performance_report(
             "trade_profit_krw": 0.0,
             "trade_roe_pct": 0.0,
             "starting_equity_krw": first.balance_before_total_krw,
-            "starting_capital_krw": first.deployed_capital_krw,
+            "starting_capital_krw": first_capital,
             "cumulative_profit_krw": 0.0,
             "cumulative_roe_pct": 0.0,
             "benchmark_period_profit_krw": 0.0 if closes else None,
@@ -124,21 +147,24 @@ def build_performance_report(
     for trade in ordered:
         deployed_capital = float(trade.deployed_capital_krw or 0.0)
         trade_profit = float(trade.actual_pnl_krw or 0.0)
-        trade_roe = float(trade.roe_pct or 0.0)
+        roe_capital = initial_capital_krw if initial_capital_krw is not None else deployed_capital
+        trade_roe = trade_profit / roe_capital * 100
         actual_profit += trade_profit
-        actual_factor *= 1 + trade_roe / 100
+        if initial_capital_krw is None:
+            actual_factor *= 1 + trade_roe / 100
 
         start_at = _timestamp(trade.balance_before_at or trade.opened_at)
         end_at = _timestamp(trade.balance_after_at or trade.closed_at)
         start_close = _latest_close(closes, close_times, start_at)
         end_close = _latest_close(closes, close_times, end_at)
-        if (
-            start_close is not None
-            and end_close is not None
-            and start_close.value > 0
-        ):
+        if start_close is not None and end_close is not None and start_close.value > 0:
             benchmark_period_roe = (end_close.value / start_close.value - 1) * 100
-            benchmark_period_profit = deployed_capital * benchmark_period_roe / 100
+            benchmark_capital = (
+                initial_capital_krw + benchmark_profit
+                if initial_capital_krw is not None
+                else deployed_capital
+            )
+            benchmark_period_profit = benchmark_capital * benchmark_period_roe / 100
             benchmark_factor *= 1 + benchmark_period_roe / 100
             benchmark_profit += benchmark_period_profit
             benchmark_matched += 1
@@ -155,9 +181,13 @@ def build_performance_report(
                 "trade_profit_krw": trade_profit,
                 "trade_roe_pct": trade_roe,
                 "starting_equity_krw": trade.balance_before_total_krw,
-                "starting_capital_krw": deployed_capital,
+                "starting_capital_krw": roe_capital,
                 "cumulative_profit_krw": actual_profit,
-                "cumulative_roe_pct": (actual_factor - 1) * 100,
+                "cumulative_roe_pct": (
+                    actual_profit / initial_capital_krw * 100
+                    if initial_capital_krw is not None
+                    else (actual_factor - 1) * 100
+                ),
                 "benchmark_period_profit_krw": benchmark_period_profit,
                 "benchmark_period_roe_pct": benchmark_period_roe,
                 "benchmark_cumulative_profit_krw": (
@@ -169,7 +199,11 @@ def build_performance_report(
             }
         )
 
-    overall_roe = (actual_factor - 1) * 100
+    overall_roe = (
+        actual_profit / initial_capital_krw * 100
+        if initial_capital_krw is not None
+        else (actual_factor - 1) * 100
+    )
     benchmark_roe = (benchmark_factor - 1) * 100 if benchmark_complete else None
     return {
         "summary": {
@@ -184,12 +218,13 @@ def build_performance_report(
             ),
             "starting_equity_krw": ordered[0].balance_before_total_krw,
             "ending_equity_krw": ordered[-1].balance_after_total_krw,
-            "starting_capital_krw": ordered[0].deployed_capital_krw,
+            "starting_capital_krw": first_capital,
         },
         "series": series,
         "benchmark": _benchmark_metadata(
             bool(closes), benchmark_complete, benchmark_matched, benchmark_error
         ),
+        "roe": roe_metadata,
     }
 
 

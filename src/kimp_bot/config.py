@@ -11,6 +11,7 @@ import yaml
 
 DEFAULT_MAX_EXPERIMENT_KRW = 10_000.0
 DEFAULT_ORDER_AMOUNT_KRW = 9_000.0
+DEFAULT_TEST_INITIAL_CAPITAL_KRW = 20_000.0
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,12 @@ class RiskConfig:
 
 
 @dataclass(frozen=True)
+class PerformanceConfig:
+    test_mode: bool = False
+    initial_capital_krw: float = DEFAULT_TEST_INITIAL_CAPITAL_KRW
+
+
+@dataclass(frozen=True)
 class TelegramConfig:
     bot_token: str = field(default="", repr=False)
     chat_id: str = field(default="", repr=False)
@@ -58,6 +65,7 @@ class TelegramConfig:
 class AppConfig:
     trading: TradingConfig
     risk: RiskConfig
+    performance: PerformanceConfig = PerformanceConfig()
     telegram: TelegramConfig = TelegramConfig()
 
 
@@ -118,6 +126,8 @@ def _validate(config: AppConfig) -> AppConfig:
         raise ValueError("stop-loss premium must be below entry premium")
     if config.risk.max_daily_entries < 1:
         raise ValueError("risk.max_daily_entries must be positive")
+    if config.performance.initial_capital_krw <= 0:
+        raise ValueError("performance.initial_capital_krw must be positive")
     risk = config.risk
     if not (0 < risk.liquidation_force_close_distance_pct < risk.liquidation_warning_distance_pct):
         raise ValueError("risk liquidation distance must satisfy 0 < force close < warning")
@@ -203,6 +213,7 @@ def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:
     raw = _mapping(raw or {}, "root")
     trading = _mapping(raw.get("trading"), "trading")
     risk = _mapping(raw.get("risk"), "risk")
+    performance = _mapping(raw.get("performance"), "performance")
     _validate_fixed_execution_settings(raw, risk)
     requested_live = bool(trading.get("live_trading", defaults.trading.live_trading))
     live_enabled = requested_live and os.getenv("KIMP_LIVE_TRADING", "").lower() == "true"
@@ -295,6 +306,15 @@ def load_config(path: str | Path = "config/settings.yaml") -> AppConfig:
                 risk.get(
                     "short_roe_force_close_pct",
                     defaults.risk.short_roe_force_close_pct,
+                )
+            ),
+        ),
+        performance=PerformanceConfig(
+            test_mode=bool(performance.get("test_mode", defaults.performance.test_mode)),
+            initial_capital_krw=float(
+                performance.get(
+                    "initial_capital_krw",
+                    defaults.performance.initial_capital_krw,
                 )
             ),
         ),
