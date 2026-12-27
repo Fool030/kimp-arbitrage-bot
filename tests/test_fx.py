@@ -76,9 +76,7 @@ class FxTests(unittest.TestCase):
         self.assertIn("fallback", rate.source)
 
     def test_expired_cache_is_rejected_when_all_sources_fail(self) -> None:
-        session = FakeSession(
-            [FakeResponse({}, error=True), FakeResponse({}, error=True)]
-        )
+        session = FakeSession([FakeResponse({}, error=True), FakeResponse({}, error=True)])
         client = UsdKrwFxClient(session=session, cache_seconds=60)
         client._cached = FxRate(
             rate=1_100,

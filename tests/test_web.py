@@ -12,13 +12,8 @@ def test_dashboard_serves_modular_static_assets(tmp_path) -> None:
     html = response.body.decode()
 
     assert response.headers["cache-control"] == "no-cache"
-    assert (
-        '<link rel="stylesheet" href="/static/dashboard.css?v=trade-log-v3">' in html
-    )
-    assert (
-        '<script type="module" src="/static/dashboard.mjs?v=trade-log-v3"></script>'
-        in html
-    )
+    assert '<link rel="stylesheet" href="/static/dashboard.css?v=trade-log-v3">' in html
+    assert '<script type="module" src="/static/dashboard.mjs?v=trade-log-v3"></script>' in html
     assert "<style>" not in html
     assert "<script>" not in html
     assert "Market detail" not in html
@@ -36,9 +31,7 @@ def test_dashboard_serves_modular_static_assets(tmp_path) -> None:
         assert stat_result is not None
 
     static_response = asyncio.run(
-        static_route.app.get_response(
-            "dashboard.css", {"headers": [], "method": "GET"}
-        )
+        static_route.app.get_response("dashboard.css", {"headers": [], "method": "GET"})
     )
     assert static_response.headers["cache-control"] == "no-cache"
 

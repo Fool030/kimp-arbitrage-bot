@@ -1,19 +1,21 @@
 trading:
   symbol: XRP
-  order_amount_krw: 20000
+  # Combined Bithumb spot cash + estimated Binance initial margin.
+  order_amount_krw: 9000
   poll_interval_seconds: 3
   entry_kimp_below_pct: 0
-  exit_kimp_above_pct: 1
-  stop_loss_enabled: false
+  exit_kimp_above_pct: 1.5
+  stop_loss_enabled: true
   stop_loss_kimp_below_pct: -1.5
   leverage: 2
   max_slippage_bps: 40
   order_fill_timeout_seconds: 8
   estimated_fee_bps_per_leg: 4
   auto_trade: false
-  live_trading: true
+  # Also requires KIMP_LIVE_TRADING=true and per-session GUI arming.
+  live_trading: false
 risk:
-  max_experiment_krw: 20000
+  max_experiment_krw: 10000
   max_daily_entries: 3
   min_krw_balance: 5000
   min_usdt_balance: 5
@@ -24,5 +26,5 @@ risk:
   short_roe_warning_pct: -70
   short_roe_force_close_pct: -85
 performance:
-  test_mode: true
+  test_mode: false
   initial_capital_krw: 20000
