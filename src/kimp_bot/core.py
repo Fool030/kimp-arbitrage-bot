@@ -112,22 +112,11 @@ def calculate_kimp_pct(
 
 def decide_action(
     entry_kimp_pct: float,
-    exit_kimp_pct: float | bool,
-    has_open_position: bool | StrategyThresholds,
-    thresholds: StrategyThresholds | None = None,
+    exit_kimp_pct: float,
+    has_open_position: bool,
+    thresholds: StrategyThresholds,
 ) -> Action:
-    """Choose an action using executable entry/exit sides of the spread.
-
-    The compatibility branch accepts the original three-argument call:
-    ``decide_action(kimp, has_position, thresholds)``.
-    """
-
-    if thresholds is None:
-        thresholds = has_open_position  # type: ignore[assignment]
-        has_open_position = bool(exit_kimp_pct)
-        exit_kimp_pct = entry_kimp_pct
-    assert isinstance(thresholds, StrategyThresholds)
-    assert isinstance(has_open_position, bool)
+    """Choose an action using the executable entry and exit sides of the spread."""
 
     if not has_open_position:
         return Action.OPEN if entry_kimp_pct <= thresholds.entry_kimp_below_pct else Action.HOLD

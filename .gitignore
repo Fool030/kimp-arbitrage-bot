@@ -217,3 +217,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+.DS_Store
+
+# Local trading settings (copy from config/settings.example.yaml)
+config/settings.yaml

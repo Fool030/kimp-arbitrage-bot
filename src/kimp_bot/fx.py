@@ -66,8 +66,6 @@ class UsdKrwFxClient:
             except (KeyError, TypeError, ValueError, requests.RequestException) as exc:
                 errors.append(f"{fetcher.__name__}: {exc}")
 
-        if self._cached:
-            return self._cached
         raise FxUnavailable("USD/KRW sources unavailable: " + " | ".join(errors))
 
     def _fetch_yahoo(self) -> FxRate:

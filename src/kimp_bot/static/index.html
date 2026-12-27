@@ -5,153 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:,">
   <title>Parallax — Market-Neutral Basis</title>
-  <style>
-    :root {
-      color-scheme: light;
-      --ink: #17201d;
-      --muted: #6f7771;
-      --paper: #f2f0e9;
-      --card: rgba(255, 255, 252, .76);
-      --line: rgba(23, 32, 29, .13);
-      --accent: #c55b37;
-      --accent-soft: #f3ded3;
-      --green: #27654d;
-      --green-soft: #dce9e0;
-      --red: #a13c32;
-      --shadow: 0 20px 55px rgba(24, 31, 28, .07);
-      font-family: Georgia, "Times New Roman", serif;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-width: 320px;
-      color: var(--ink);
-      background:
-        radial-gradient(circle at 88% -4%, rgba(197, 91, 55, .15), transparent 31rem),
-        radial-gradient(circle at 0 55%, rgba(39, 101, 77, .09), transparent 35rem),
-        var(--paper);
-    }
-    button, input, select { font: inherit; }
-    button { cursor: pointer; }
-    .shell { max-width: 1480px; margin: auto; padding: 26px 32px 44px; }
-    header {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 20px; padding: 5px 0 25px; border-bottom: 1px solid var(--line);
-    }
-    .brand { display: flex; align-items: baseline; gap: 14px; }
-    .brand-mark { font-size: 25px; letter-spacing: -.04em; }
-    .brand-sub { color: var(--muted); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; }
-    .header-actions { display: flex; align-items: center; gap: 9px; }
-    .status-pill, .cap-pill {
-      display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line);
-      border-radius: 999px; padding: 9px 13px; background: rgba(255,255,255,.44);
-      font-size: 12px; letter-spacing: .03em;
-    }
-    .cap-pill { border-color: rgba(197, 91, 55, .3); color: #7a3927; background: var(--accent-soft); }
-    .dot { width: 7px; height: 7px; border-radius: 50%; background: #9aa09c; }
-    .dot.good { background: var(--green); box-shadow: 0 0 0 4px rgba(39,101,77,.1); }
-    .dot.bad { background: var(--red); box-shadow: 0 0 0 4px rgba(161,60,50,.1); }
-    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 22px; margin-top: 25px; }
-    .main { min-width: 0; }
-    .hero {
-      display: grid; grid-template-columns: 1.24fr .76fr; min-height: 262px;
-      border: 1px solid var(--line); border-radius: 4px; overflow: hidden;
-      background: var(--card); box-shadow: var(--shadow); backdrop-filter: blur(16px);
-    }
-    .premium { padding: 35px 38px 32px; display: flex; flex-direction: column; justify-content: space-between; }
-    .eyebrow { color: var(--muted); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; }
-    .premium-value { font-size: clamp(62px, 7vw, 105px); letter-spacing: -.075em; line-height: .91; font-variant-numeric: tabular-nums; }
-    .premium-value span { color: var(--accent); font-size: .48em; letter-spacing: -.02em; }
-    .hero-note { display: flex; gap: 25px; color: var(--muted); font-size: 13px; }
-    .hero-note strong { color: var(--ink); font-weight: normal; }
-    .hero-side { background: var(--ink); color: #f9f7ef; padding: 35px 30px; display: flex; flex-direction: column; justify-content: space-between; }
-    .hero-side .eyebrow { color: rgba(255,255,255,.58); }
-    .threshold-track { margin: 26px 0 19px; height: 1px; background: rgba(255,255,255,.22); position: relative; }
-    .threshold-track::after { content: ""; position: absolute; left: 34%; top: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
-    .thresholds { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-    .thresholds strong { display: block; font-size: 25px; font-weight: normal; margin-top: 7px; }
-    .signal { border-top: 1px solid rgba(255,255,255,.18); padding-top: 18px; display: flex; justify-content: space-between; align-items: center; }
-    .signal-name { font-size: 21px; }
-    .signal-tag { color: #e8bea9; font-size: 11px; text-transform: uppercase; letter-spacing: .14em; }
-    .metrics { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 12px; margin-top: 13px; }
-    .metric, .panel {
-      border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow);
-      border-radius: 4px; backdrop-filter: blur(16px);
-    }
-    .metric { padding: 20px 20px 17px; min-height: 122px; }
-    .metric-label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .14em; }
-    .metric-value { font-size: 25px; margin-top: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-    .metric-caption { color: var(--muted); font-size: 11px; margin-top: 6px; }
-    .section-grid { display: grid; grid-template-columns: 1.08fr .92fr; gap: 13px; margin-top: 13px; }
-    .panel { padding: 25px; }
-    .panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-    .panel-title { font-size: 19px; }
-    .panel-meta { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; }
-    .pnl-total { font-size: 44px; letter-spacing: -.045em; margin-bottom: 25px; font-variant-numeric: tabular-nums; }
-    .positive { color: var(--green) !important; }
-    .negative { color: var(--red) !important; }
-    .pnl-lines, .balance-lines { display: grid; gap: 0; }
-    .pnl-line, .balance-line { display: flex; justify-content: space-between; gap: 20px; padding: 13px 0; border-top: 1px solid var(--line); font-size: 13px; }
-    .pnl-line span:first-child, .balance-line span:first-child { color: var(--muted); }
-    .pnl-line span:last-child, .balance-line span:last-child { font-variant-numeric: tabular-nums; text-align: right; }
-    .position-state { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
-    .position-name { font-size: 30px; letter-spacing: -.03em; }
-    .position-badge { border-radius: 999px; padding: 6px 10px; font-size: 10px; letter-spacing: .11em; text-transform: uppercase; background: var(--green-soft); color: var(--green); }
-    .position-badge.external { background: var(--accent-soft); color: #7a3927; }
-    aside { display: flex; flex-direction: column; gap: 13px; }
-    .aside-panel { border: 1px solid var(--line); background: rgba(255,255,252,.7); border-radius: 4px; padding: 23px; box-shadow: var(--shadow); }
-    .aside-title { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 22px; }
-    .aside-title h2 { font-size: 18px; font-weight: normal; margin: 0; }
-    .aside-title span { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .13em; }
-    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 13px 11px; }
-    .field.full { grid-column: 1 / -1; }
-    label { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .11em; margin-bottom: 7px; }
-    input, select {
-      width: 100%; border: 1px solid var(--line); border-radius: 3px; padding: 11px 10px;
-      background: rgba(255,255,255,.6); color: var(--ink); outline: none; font-size: 14px;
-    }
-    input:focus, select:focus { border-color: var(--accent); }
-    .check-row { display: flex; align-items: center; justify-content: space-between; grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
-    .check-row input { width: auto; accent-color: var(--accent); }
-    .btn {
-      border: 1px solid var(--ink); background: transparent; color: var(--ink); border-radius: 3px;
-      padding: 11px 13px; font-size: 12px; letter-spacing: .04em; transition: .16s ease;
-    }
-    .btn:hover { transform: translateY(-1px); }
-    .btn.dark { background: var(--ink); color: white; }
-    .btn.accent { background: var(--accent); border-color: var(--accent); color: white; }
-    .btn:disabled { opacity: .42; cursor: not-allowed; transform: none; }
-    .form-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 18px; }
-    .trade-actions { display: grid; gap: 9px; }
-    .trade-actions .row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-    .risk-copy { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 14px 0 0; }
-    .error-box { display: none; border-left: 2px solid var(--red); padding: 2px 0 2px 13px; color: var(--red); font-size: 12px; line-height: 1.45; margin-top: 16px; }
-    .error-box.show { display: block; }
-    .activity { display: grid; gap: 15px; max-height: 260px; overflow: auto; }
-    .event { display: grid; grid-template-columns: 7px 1fr; gap: 12px; }
-    .event-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-top: 5px; }
-    .event strong { display: block; font-size: 12px; font-weight: normal; }
-    .event p { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
-    .toast { position: fixed; right: 24px; bottom: 24px; background: var(--ink); color: white; padding: 13px 17px; border-radius: 3px; font-size: 12px; box-shadow: var(--shadow); opacity: 0; transform: translateY(8px); pointer-events: none; transition: .2s; max-width: 360px; }
-    .toast.show { opacity: 1; transform: translateY(0); }
-    .fx-attribution { margin-top: 18px; color: var(--muted); font-size: 10px; }
-    .fx-attribution a { color: inherit; }
-    @media (max-width: 1120px) {
-      .layout { grid-template-columns: 1fr; }
-      aside { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
-      .metrics { grid-template-columns: repeat(2, 1fr); }
-    }
-    @media (max-width: 720px) {
-      .shell { padding: 20px 15px 35px; }
-      header, .brand { align-items: flex-start; }
-      .brand { flex-direction: column; gap: 4px; }
-      .cap-pill { display: none; }
-      .hero { grid-template-columns: 1fr; }
-      .premium { min-height: 250px; padding: 28px 24px; }
-      .hero-side { min-height: 235px; }
-      .metrics, .section-grid, aside { grid-template-columns: 1fr; }
-    }
-  </style>
+  <link rel="stylesheet" href="/static/dashboard.css?v=trade-log-v3">
 </head>
 <body>
   <div class="shell">
@@ -161,102 +15,210 @@
         <div class="brand-sub">Korean premium arbitrage</div>
       </div>
       <div class="header-actions">
-        <div class="cap-pill">Capital cap · ₩10,000</div>
+        <div id="capitalCapLabel" class="cap-pill">Capital cap · —</div>
         <div class="status-pill"><span id="connectionDot" class="dot"></span><span id="connectionText">Connecting</span></div>
       </div>
     </header>
 
+    <nav class="view-tabs" role="tablist" aria-label="Dashboard sections">
+      <button id="overviewTab" class="view-tab active" type="button" role="tab" aria-selected="true" aria-controls="overviewView" data-view="overview">Overview</button>
+      <button id="portfolioTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="portfolioView" data-view="portfolio" tabindex="-1">Portfolio &amp; risk</button>
+      <button id="performanceTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="performanceView" data-view="performance" tabindex="-1">Performance</button>
+      <button id="tradesTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="tradesView" data-view="trades" tabindex="-1">Trading log</button>
+      <button id="activityTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="activityView" data-view="activity" tabindex="-1">Activity</button>
+    </nav>
+
     <div class="layout">
       <main class="main">
-        <section class="hero">
-          <div class="premium">
-            <div class="eyebrow">Live executable premium · <span id="heroSymbol">XRP</span></div>
-            <div id="premiumValue" class="premium-value">—<span>%</span></div>
-            <div class="hero-note">
-              <div>Entry side <strong id="entryPremium">—</strong></div>
-              <div>Exit side <strong id="exitPremium">—</strong></div>
-              <div>Updated <strong id="updatedAt">—</strong></div>
-            </div>
-          </div>
-          <div class="hero-side">
-            <div>
-              <div class="eyebrow">Strategy window</div>
-              <div class="threshold-track"></div>
-              <div class="thresholds">
-                <div><div class="eyebrow">Enter below</div><strong id="entryTarget">0.00%</strong></div>
-                <div><div class="eyebrow">Exit above</div><strong id="exitTarget">1.50%</strong></div>
+        <section id="overviewView" class="view-panel" role="tabpanel" aria-labelledby="overviewTab" data-view-panel="overview">
+          <section class="hero">
+            <div class="premium">
+              <div class="eyebrow">Live executable premium · <span id="heroSymbol">XRP</span></div>
+              <div id="premiumValue" class="premium-value">—<span>%</span></div>
+              <div class="hero-note">
+                <div>Entry side <strong id="entryPremium">—</strong></div>
+                <div>Exit side <strong id="exitPremium">—</strong></div>
+                <div>Updated <strong id="updatedAt">—</strong></div>
               </div>
             </div>
-            <div class="signal"><div><div class="eyebrow">Current signal</div><div id="signalName" class="signal-name">Hold</div></div><div id="modeTag" class="signal-tag">Dry run</div></div>
-          </div>
+            <div class="hero-side">
+              <div>
+                <div class="eyebrow">Strategy window</div>
+                <div class="threshold-track"></div>
+                <div class="thresholds">
+                  <div><div class="eyebrow">Enter below</div><strong id="entryTarget">0.00%</strong></div>
+                  <div><div class="eyebrow">Exit above</div><strong id="exitTarget">1.50%</strong></div>
+                </div>
+              </div>
+              <div class="signal"><div><div class="eyebrow">Current signal</div><div id="signalName" class="signal-name">Hold</div></div><div id="modeTag" class="signal-tag">Dry run</div></div>
+            </div>
+          </section>
+
+          <section class="summary-grid" aria-label="Strategy summary">
+            <article class="summary-card">
+              <div class="summary-head"><div class="summary-title">Net P&amp;L</div><div class="panel-meta">After fees</div></div>
+              <div id="netPnl" class="summary-value">₩0</div>
+              <div class="summary-caption">Mark-to-market across both legs</div>
+            </article>
+            <article class="summary-card">
+              <div class="summary-head"><div class="summary-title">Position</div><div id="positionMode" class="panel-meta">No position</div></div>
+              <div class="position-state"><div id="positionName" class="position-name">Flat</div><div id="positionBadge" class="position-badge">Ready</div></div>
+            </article>
+            <article class="summary-card">
+              <div class="summary-head"><div class="summary-title">Hedge ratio</div><div class="panel-meta">Exposure</div></div>
+              <div id="hedgeRatio" class="summary-value">—</div>
+              <div id="hedgeCaption" class="summary-caption">Spot vs futures short</div>
+            </article>
+          </section>
         </section>
 
-        <section class="metrics">
-          <article class="metric"><div class="metric-label">Bithumb · KRW</div><div id="bithumbPrice" class="metric-value">—</div><div id="bithumbSpread" class="metric-caption">Bid / Ask —</div></article>
-          <article class="metric"><div class="metric-label">Binance · USDT</div><div id="binancePrice" class="metric-value">—</div><div id="binanceSpread" class="metric-caption">Bid / Ask —</div></article>
-          <article class="metric"><div class="metric-label">Market FX · USD/KRW</div><div id="fxRate" class="metric-value">—</div><div id="fxSpread" class="metric-caption">Loading FX source</div></article>
-          <article class="metric"><div class="metric-label">Stablecoin · USDT/KRW</div><div id="usdtRate" class="metric-value">—</div><div id="usdtGap" class="metric-caption">Reference only · excluded from KIMP</div></article>
-          <article class="metric"><div class="metric-label">Hedge ratio</div><div id="hedgeRatio" class="metric-value">—</div><div id="hedgeCaption" class="metric-caption">Spot vs futures short</div></article>
+        <section id="portfolioView" class="view-panel" role="tabpanel" aria-labelledby="portfolioTab" data-view-panel="portfolio" hidden>
+          <div class="view-heading"><h1>Portfolio &amp; risk</h1><p>Position health, marked profit drivers, hard limits, and spendable balances.</p></div>
+          <section class="portfolio-grid">
+            <article class="panel">
+              <div class="panel-head compact"><div class="panel-title">Hedge position</div><div class="panel-statuses"><div id="positionRiskStatus" class="panel-meta">Flat</div><div id="hedgeStateBadge" class="position-badge">Ready</div></div></div>
+              <div class="position-visual">
+                <div class="hedge-verdict"><strong id="hedgeVerdict">No position</strong><span>Short / spot exposure</span></div>
+                <div id="hedgePair" class="hedge-pair" data-state="flat" role="img" aria-label="No active hedge">
+                  <div class="hedge-leg spot"><div class="hedge-leg-label"><span class="hedge-leg-venue">Bithumb</span><span class="hedge-leg-side">Spot · long</span></div><strong id="spotLaneValue">—</strong></div>
+                  <div class="hedge-leg short"><div class="hedge-leg-label"><span class="hedge-leg-venue">Binance</span><span class="hedge-leg-side">Perpetual · short</span></div><strong id="shortLaneValue">—</strong></div>
+                </div>
+                <div class="position-facts">
+                  <div class="position-fact"><span>Entry premium</span><strong id="positionEntry">—</strong></div>
+                  <div class="liquidation-buffer"><div class="buffer-head"><span>Liquidation headroom</span><strong id="liquidationPrice">—</strong></div><div class="buffer-track" role="progressbar" aria-label="Liquidation headroom" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0"><div id="liquidationBuffer" class="buffer-fill"></div></div></div>
+                </div>
+              </div>
+            </article>
+
+            <article class="panel risk-panel">
+              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Risk limits</div><div class="panel-subtitle">Server-enforced guardrails</div></div></div>
+              <div class="risk-meters">
+                <div class="risk-meter"><div class="risk-meter-head"><span>Capital budget</span><strong id="configuredAmount">—</strong></div><div id="capitalMeter" class="meter-track" role="progressbar" aria-label="Capital budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+                <div class="risk-meter"><div class="risk-meter-head"><span>Daily entries</span><strong id="dailyEntries">—</strong></div><div id="entryMeter" class="meter-track" role="progressbar" aria-label="Daily entries used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+                <div class="risk-meter"><div class="risk-meter-head"><span>Leverage · 2× max</span><strong id="riskLeverage">—</strong></div><div id="leverageMeter" class="meter-track" role="progressbar" aria-label="Maximum leverage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+              </div>
+            </article>
+
+            <article class="panel pnl-attribution-panel">
+              <div class="panel-head compact">
+                <div class="panel-title-group"><div class="panel-title">Position P&amp;L attribution</div><div class="panel-subtitle">Break down the marked result by driver or trading leg</div></div>
+                <div class="segmented-control" aria-label="Position profit attribution view">
+                  <button class="segmented-button" type="button" data-pnl-view="drivers" aria-pressed="true">Drivers</button>
+                  <button class="segmented-button" type="button" data-pnl-view="legs" aria-pressed="false">Trading legs</button>
+                </div>
+              </div>
+              <div class="pnl-total"><span>Net after fees</span><strong id="marketNetPnl">₩0</strong></div>
+              <div id="pnlChart" class="pnl-chart" role="group" aria-label="Position profit and loss attribution"></div>
+              <p id="pnlDetail" class="pnl-detail">No verified hedge is available for attribution.</p>
+            </article>
+
+            <article class="panel liquidity-panel">
+              <div class="panel-head compact">
+                <div class="panel-title-group"><div class="panel-title">Available balances</div><div id="accountStatus" class="panel-subtitle">Waiting for APIs</div></div>
+              </div>
+              <div id="liquidityList" class="liquidity-list">
+                <article class="liquidity-account">
+                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Bithumb</span><strong class="liquidity-name">KRW cash</strong></div><div id="bithumbKrwRing" class="liquidity-share is-unavailable" role="img" aria-label="Bithumb KRW balance unavailable"><span id="bithumbKrwShare">—</span></div></div>
+                  <div class="liquidity-balance"><div class="liquidity-primary"><span>Available</span><strong id="bithumbKrwAvailable">—</strong></div><div class="liquidity-locked"><span>Locked</span><strong id="bithumbKrwLocked">—</strong></div></div>
+                </article>
+                <article class="liquidity-account">
+                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Bithumb</span><strong id="bithumbAssetLabel" class="liquidity-name">Asset</strong></div><div id="bithumbAssetRing" class="liquidity-share is-unavailable" role="img" aria-label="Bithumb asset balance unavailable"><span id="bithumbAssetShare">—</span></div></div>
+                  <div class="liquidity-balance"><div class="liquidity-primary"><span>Available</span><strong id="bithumbAssetAvailable">—</strong></div><div class="liquidity-locked"><span>Locked</span><strong id="bithumbAssetLocked">—</strong></div></div>
+                </article>
+                <article class="liquidity-account">
+                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Binance</span><strong id="binanceBalanceLabel" class="liquidity-name">USDT collateral</strong></div><div id="binanceUsdtRing" class="liquidity-share is-unavailable" role="img" aria-label="Binance collateral balance unavailable"><span id="binanceUsdtShare">—</span></div></div>
+                  <div class="liquidity-balance"><div class="liquidity-primary"><span>Available</span><strong id="binanceUsdtAvailable">—</strong></div><div class="liquidity-locked"><span>Locked</span><strong id="binanceUsdtLocked">—</strong></div></div>
+                </article>
+                <div class="liquidity-foot"><span>Binance unrealized P&amp;L</span><strong id="binancePosition">—</strong></div>
+              </div>
+            </article>
+          </section>
         </section>
 
-        <section class="section-grid">
-          <article class="panel">
-            <div class="panel-head"><div class="panel-title">Profit &amp; attribution</div><div class="panel-meta">Mark-to-market · fees estimated</div></div>
-            <div id="netPnl" class="pnl-total">₩0</div>
-            <div class="pnl-lines">
-              <div class="pnl-line"><span>Kimchi premium movement</span><span id="premiumPnl">₩0</span></div>
-              <div class="pnl-line"><span>FX movement</span><span id="fxPnl">₩0</span></div>
-              <div class="pnl-line"><span>Bithumb spot</span><span id="spotPnl">₩0</span></div>
-              <div class="pnl-line"><span>Binance short</span><span id="futuresPnl">₩0</span></div>
-              <div class="pnl-line"><span>Estimated round-trip fees</span><span id="feesPnl">₩0</span></div>
-            </div>
-          </article>
-
-          <article class="panel">
-            <div class="panel-head"><div class="panel-title">Position</div><div id="positionMode" class="panel-meta">No position</div></div>
-            <div class="position-state"><div id="positionName" class="position-name">Flat</div><div id="positionBadge" class="position-badge">Ready</div></div>
-            <div class="balance-lines">
-              <div class="balance-line"><span>Matched quantity</span><span id="positionSize">—</span></div>
-              <div class="balance-line"><span>Entry premium</span><span id="positionEntry">—</span></div>
-              <div class="balance-line"><span>Bithumb entry</span><span id="spotEntry">—</span></div>
-              <div class="balance-line"><span>Binance short entry</span><span id="shortEntry">—</span></div>
-              <div class="balance-line"><span>Liquidation estimate</span><span id="liquidationPrice">—</span></div>
+        <section id="performanceView" class="view-panel" role="tabpanel" aria-labelledby="performanceTab" data-view-panel="performance" hidden>
+          <div class="view-heading"><h1>Overall performance</h1><p id="performanceDescription">Track constant-FX balance profit and ROE without mixing exchange-rate revaluation into strategy results.</p></div>
+          <section class="performance-summary" aria-label="Overall performance summary">
+            <article class="summary-card"><div class="summary-title">Strategy profit</div><div id="performanceProfit" class="summary-value">₩0</div><div id="performanceProfitCaption" class="summary-caption">No constant-FX trades yet</div></article>
+            <article class="summary-card"><div class="summary-title">Overall ROE</div><div id="performanceRoe" class="summary-value">—</div><div id="performanceRoeCaption" class="summary-caption">Time-weighted across deployed trade capital</div></article>
+            <article class="summary-card"><div class="summary-title">S&amp;P 500 equivalent</div><div id="benchmarkProfit" class="summary-value">—</div><div id="benchmarkReturnCaption" class="summary-caption">Same capital and holding intervals</div></article>
+            <article class="summary-card"><div class="summary-title">Return difference</div><div id="outperformance" class="summary-value">—</div><div id="outperformanceCaption" class="summary-caption">Strategy ROE minus S&amp;P 500</div></article>
+          </section>
+          <section class="panel performance-controls" aria-label="Performance chart controls">
+            <div class="performance-control"><label for="performanceGranularity">Group by</label><select id="performanceGranularity"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select></div>
+            <div class="performance-control"><label for="performanceStart">From</label><input id="performanceStart" type="date"></div>
+            <div class="performance-control"><label for="performanceEnd">To</label><input id="performanceEnd" type="date"></div>
+            <div id="performanceRangeCaption" class="performance-range-caption" aria-live="polite">Charts use all balance-backed trades and reset to zero at the selected start.</div>
+          </section>
+          <section class="performance-chart-grid">
+            <article class="panel">
+              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Cumulative ROE</div><div id="performanceRoeChartSubtitle" class="panel-subtitle">Time-weighted return by day</div></div><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
+              <svg id="performanceRoeChart" class="performance-chart" viewBox="0 0 640 285" role="img" aria-label="No performance return data yet"></svg>
+            </article>
+            <article class="panel">
+              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Cumulative profit</div><div id="performanceProfitChartSubtitle" class="panel-subtitle">Actual KRW profit by day</div></div><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
+              <svg id="performanceProfitChart" class="performance-chart" viewBox="0 0 640 285" role="img" aria-label="No performance profit data yet"></svg>
+            </article>
+          </section>
+          <p id="performanceMethod" class="performance-note">Actual performance starts with the first trade that has complete before-and-after account snapshots.</p>
+          <article class="panel detail-panel">
+            <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Balance-backed intervals</div><div class="panel-subtitle">Exact profit and denominator behind each point</div></div><div id="performanceCoverage" class="panel-meta">No data</div></div>
+            <div class="performance-table-wrap">
+              <table class="performance-table">
+                <thead><tr><th>Closed</th><th>Symbol</th><th id="performanceCapitalHeader">Deployed capital</th><th>Strategy profit</th><th>ROE</th><th>S&amp;P 500 return</th></tr></thead>
+                <tbody id="performanceRows"><tr><td class="empty-log" colspan="6">Complete a live trade with both account snapshots to begin performance tracking.</td></tr></tbody>
+              </table>
             </div>
           </article>
         </section>
 
-        <section class="section-grid">
+        <section id="tradesView" class="view-panel" role="tabpanel" aria-labelledby="tradesTab" data-view-panel="trades" hidden>
+          <div class="view-heading"><h1>Trading log</h1><p>Completed hedge trades with executable entry and exit prices, premium, FX, and fee-adjusted returns.</p></div>
+          <section class="trade-log-summary" aria-label="Trading log summary">
+            <article class="summary-card"><div class="summary-title">Realized trades</div><div id="logTradeCount" class="summary-value">0</div><div id="logTradeCountCaption" class="summary-caption">No completed trades</div></article>
+            <article class="summary-card"><div class="summary-title">Strategy profit</div><div id="logNetPnl" class="summary-value">₩0</div><div id="logNetCaption" class="summary-caption">Constant-FX balance snapshots only</div></article>
+            <article class="summary-card"><div class="summary-title">Win rate</div><div id="logWinRate" class="summary-value">—</div><div id="logWinRateCaption" class="summary-caption">No realized outcomes</div></article>
+            <article class="summary-card"><div class="summary-title">Strategy ROE</div><div id="logReturn" class="summary-value">—</div><div id="logCapitalCaption" class="summary-caption">Time-weighted from deployed capital</div></article>
+          </section>
           <article class="panel">
-            <div class="panel-head"><div class="panel-title">Account balances</div><div id="accountStatus" class="panel-meta">Waiting for APIs</div></div>
-            <div class="balance-lines">
-              <div class="balance-line"><span>Bithumb KRW · free / total</span><span id="bithumbKrw">—</span></div>
-              <div class="balance-line"><span>Bithumb asset · free / total</span><span id="bithumbAsset">—</span></div>
-              <div class="balance-line"><span id="binanceBalanceLabel">Binance USDT · free / total</span><span id="binanceUsdt">—</span></div>
-              <div class="balance-line"><span>Binance short · unrealized</span><span id="binancePosition">—</span></div>
+            <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Completed trades</div><div class="panel-subtitle">Newest first · strategy profit fixes USD/KRW at entry and reports FX revaluation separately</div></div><div class="panel-meta">Up to 100</div></div>
+            <div class="trade-log-list">
+              <div class="trade-log-head" aria-hidden="true"><span>Trade</span><span>Strategy result</span><span>KIMP move</span><span>Size</span><span>Details</span></div>
+              <div id="tradeLogRows" class="trade-log-rows"><div class="empty-log">Open and close a managed hedge to create the first trading log.</div></div>
             </div>
           </article>
+        </section>
+
+        <section id="activityView" class="view-panel" role="tabpanel" aria-labelledby="activityTab" data-view-panel="activity" hidden>
+          <div class="view-heading"><h1>Activity</h1><p>Recent market refreshes, strategy decisions, and order events in reverse chronological order.</p></div>
           <article class="panel">
-            <div class="panel-head"><div class="panel-title">Safety ledger</div><div class="panel-meta">Enforced server-side</div></div>
-            <div class="balance-lines">
-              <div class="balance-line"><span>Maximum committed capital</span><span>₩10,000</span></div>
-              <div class="balance-line"><span>Configured capital budget</span><span id="configuredAmount">—</span></div>
-              <div class="balance-line"><span>Maximum leverage</span><span>2×</span></div>
-              <div class="balance-line"><span>Entries today</span><span id="dailyEntries">—</span></div>
-              <div class="balance-line"><span>External hedge policy</span><span>Observe only</span></div>
-            </div>
+            <div class="panel-head"><div class="panel-title">Event log</div><div class="panel-meta">Latest first</div></div>
+            <div id="activity" class="activity"></div>
           </article>
         </section>
       </main>
 
       <aside>
         <section class="aside-panel">
-          <div class="aside-title"><h2>Strategy settings</h2><span>Runtime</span></div>
+          <div class="aside-title"><h2>Trade control</h2><span id="controlMode">Dry run</span></div>
+          <div class="trade-actions">
+            <div class="row"><button id="armBtn" class="btn">Arm session</button><button id="maxArmBtn" class="btn">Arm maximum</button></div>
+            <button id="automationBtn" class="btn">Start auto</button>
+            <button id="openBtn" class="btn accent">Open capped hedge</button>
+            <button id="closeBtn" class="btn dark">Close managed hedge</button>
+          </div>
+          <p id="controlCopy" class="risk-copy">Dry-run orders model both legs without sending funds. Live mode requires two configuration gates and a per-session phrase.</p>
+          <div id="errorBox" class="error-box"></div>
+        </section>
+
+        <details class="aside-panel settings-panel">
+          <summary class="aside-title"><span class="aside-heading">Strategy settings</span><span>Adjust +</span></summary>
           <form id="settingsForm">
             <div class="fields">
               <div class="field full"><label for="symbol">Asset</label><input id="symbol" name="symbol" value="XRP" maxlength="12"></div>
               <div class="field"><label for="entry">Entry premium</label><input id="entry" name="entry_kimp_below_pct" type="number" step="0.05"></div>
               <div class="field"><label for="exit">Exit premium</label><input id="exit" name="exit_kimp_above_pct" type="number" step="0.05"></div>
-              <div class="field"><label for="amount">Capital budget · KRW</label><input id="amount" name="order_amount_krw" type="number" min="1" max="10000" step="100"></div>
+              <div class="field"><label for="capitalCap">Maximum capital · KRW</label><input id="capitalCap" name="max_experiment_krw" type="number" min="1" step="1"></div>
+              <div class="field"><label for="amount">Capital budget · KRW</label><input id="amount" name="order_amount_krw" type="number" min="1" step="1"></div>
               <div class="field"><label for="leverage">Leverage</label><select id="leverage" name="leverage"><option value="1">1×</option><option value="2">2×</option></select></div>
               <div class="field"><label for="slippage">Slippage · bps</label><input id="slippage" name="max_slippage_bps" type="number" min="0" max="200"></div>
               <div class="field"><label for="interval">Refresh · sec</label><input id="interval" name="poll_interval_seconds" type="number" min="1" max="60"></div>
@@ -265,188 +227,12 @@
             </div>
             <div class="form-actions"><button class="btn" type="button" id="refreshBtn">Refresh now</button><button class="btn dark" type="submit">Apply settings</button></div>
           </form>
-        </section>
-
-        <section class="aside-panel">
-          <div class="aside-title"><h2>Trade control</h2><span id="controlMode">Dry run</span></div>
-          <div class="trade-actions">
-            <div class="row"><button id="armBtn" class="btn">Arm session</button><button id="automationBtn" class="btn">Start auto</button></div>
-            <button id="openBtn" class="btn accent">Open capped hedge</button>
-            <button id="closeBtn" class="btn dark">Close managed hedge</button>
-          </div>
-          <p id="controlCopy" class="risk-copy">Dry-run orders model both legs without sending funds. Live mode requires two configuration gates and a per-session phrase.</p>
-          <div id="errorBox" class="error-box"></div>
-        </section>
-
-        <section class="aside-panel">
-          <div class="aside-title"><h2>Activity</h2><span>Latest first</span></div>
-          <div id="activity" class="activity"></div>
-          <div class="fx-attribution">Daily fallback FX by <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">ExchangeRate-API</a></div>
-        </section>
+        </details>
       </aside>
     </div>
   </div>
   <div id="toast" class="toast"></div>
 
-  <script>
-    let state = null;
-    let formInitialized = false;
-    let requestInFlight = false;
-    const $ = id => document.getElementById(id);
-    const fmt = (value, digits = 2) => value == null || Number.isNaN(Number(value)) ? '—' : Number(value).toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
-    const krw = value => value == null ? '—' : `${Number(value) < 0 ? '−' : ''}₩${Math.abs(Number(value)).toLocaleString('en-US', {maximumFractionDigits: 0})}`;
-    const usdt = value => value == null ? '—' : `${fmt(value, 3)} USDT`;
-    const pct = value => value == null ? '—' : `${Number(value) >= 0 ? '+' : ''}${fmt(value, 3)}%`;
-    const set = (id, value) => { $(id).textContent = value; };
-    const tone = (id, value) => {
-      const el = $(id); el.classList.remove('positive', 'negative');
-      if (Number(value) > 0) el.classList.add('positive');
-      if (Number(value) < 0) el.classList.add('negative');
-    };
-
-    async function api(path, options = {}) {
-      const response = await fetch(path, {headers: {'Content-Type': 'application/json'}, ...options});
-      let body = {};
-      try { body = await response.json(); } catch (_) {}
-      if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`);
-      return body;
-    }
-
-    function toast(message) {
-      const el = $('toast'); el.textContent = message; el.classList.add('show');
-      window.setTimeout(() => el.classList.remove('show'), 2600);
-    }
-
-    function render(next) {
-      state = next;
-      const status = next.status;
-      const market = next.market;
-      const settings = next.settings;
-      const position = next.position;
-      const balances = next.balances;
-      const pnl = next.pnl;
-      $('connectionDot').className = `dot ${status.connected ? 'good' : 'bad'}`;
-      set('connectionText', status.connected ? (status.accounts_connected ? 'Markets & accounts' : (status.private_api_enabled ? 'Markets · partial account' : 'Public markets only')) : 'Disconnected');
-      set('heroSymbol', settings.symbol);
-      set('entryTarget', pct(settings.entry_kimp_below_pct));
-      set('exitTarget', pct(settings.exit_kimp_above_pct));
-      set('signalName', status.last_action.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase()));
-      set('modeTag', status.live_mode ? (status.session_armed ? 'Live · Armed' : 'Live · Disarmed') : 'Dry run');
-      set('controlMode', status.live_mode ? 'Live capital' : 'Simulation');
-      set('configuredAmount', krw(settings.order_amount_krw));
-      set('dailyEntries', `${next.risk.daily_entries} / ${next.risk.max_daily_entries}`);
-
-      if (market) {
-        set('premiumValue', `${fmt(market.kimp_pct, 3)}%`);
-        set('entryPremium', pct(market.entry_kimp_pct));
-        set('exitPremium', pct(market.exit_kimp_pct));
-        set('updatedAt', new Date(market.timestamp).toLocaleTimeString());
-        set('bithumbPrice', fmt(market.bithumb.last, 2));
-        set('bithumbSpread', `Bid ${fmt(market.bithumb.bid, 2)} / Ask ${fmt(market.bithumb.ask, 2)}`);
-        set('binancePrice', fmt(market.binance.last, 4));
-        set('binanceSpread', `Bid ${fmt(market.binance.bid, 4)} / Ask ${fmt(market.binance.ask, 4)}`);
-        set('fxRate', fmt(market.usd_krw.last, 2));
-        const fxTime = new Date(market.fx_as_of).toLocaleString();
-        set('fxSpread', `${market.fx_source} · ${fxTime}${market.fx_is_fallback ? ' · fallback' : ''}`);
-        set('usdtRate', market.usdt_krw ? fmt(market.usdt_krw.last, 2) : '—');
-        set('usdtGap', market.usdt_krw ? `${pct(market.usdt_fx_gap_pct)} vs USD FX · excluded from KIMP` : 'Reference unavailable');
-      }
-
-      set('hedgeRatio', position.is_open ? `${fmt(position.hedge_ratio * 100, 1)}%` : '—');
-      set('hedgeCaption', position.is_open ? `${fmt(position.spot_size, 4)} spot / ${fmt(position.short_size, 4)} short` : 'Spot vs futures short');
-      if (position.is_open) {
-        const external = position.source === 'external';
-        set('positionMode', external ? (position.hedge_verified ? 'Observe only' : 'Partial account sync') : position.source);
-        set('positionName', `${settings.symbol} Hedge`);
-        set('positionBadge', external ? (position.hedge_verified ? 'External' : 'Unverified') : 'Managed');
-        $('positionBadge').className = `position-badge ${external ? 'external' : ''}`;
-        set('positionSize', `${fmt(position.size, 6)} ${settings.symbol}`);
-        set('positionEntry', `${pct(position.entry_kimp_pct)}${position.entry_estimated ? ' · estimated' : ''}`);
-        set('spotEntry', position.entry_bithumb_krw ? `${fmt(position.entry_bithumb_krw, 2)} KRW` : '—');
-        set('shortEntry', position.entry_binance_usdt ? `${fmt(position.entry_binance_usdt, 4)} USDT` : '—');
-      } else {
-        set('positionMode', 'No position'); set('positionName', 'Flat'); set('positionBadge', 'Ready');
-        $('positionBadge').className = 'position-badge';
-        ['positionSize','positionEntry','spotEntry','shortEntry'].forEach(id => set(id, '—'));
-      }
-
-      const b = balances.bithumb;
-      const f = balances.binance;
-      set('accountStatus', b && f ? 'Authenticated' : 'Unavailable');
-      set('bithumbKrw', b ? `${krw(b.krw_free)} / ${krw(b.krw_total)}` : '—');
-      set('bithumbAsset', b ? `${fmt(b.asset_free, 4)} / ${fmt(b.asset_total, 4)} ${settings.symbol}` : '—');
-      set('binanceBalanceLabel', `Binance ${f ? f.collateral_currency : 'USDT'} · free / total`);
-      set('binanceUsdt', f ? `${fmt(f.usdt_free, 3)} ${f.collateral_currency} / ${fmt(f.usdt_total, 3)} ${f.collateral_currency}` : '—');
-      set('binancePosition', f ? `${fmt(f.position.base_size, 4)} ${settings.symbol} / ${fmt(f.position.unrealized_pnl_usdt, 3)} ${f.position.quote_currency}` : '—');
-      set('liquidationPrice', f && f.position.liquidation_price_usdt ? `${fmt(f.position.liquidation_price_usdt, 4)} USDT` : '—');
-
-      const pnlFields = [['netPnl','net_pnl_krw'],['premiumPnl','premium_pnl_krw'],['fxPnl','fx_pnl_krw'],['spotPnl','spot_pnl_krw'],['futuresPnl','futures_pnl_krw']];
-      pnlFields.forEach(([id, key]) => { const value = pnl ? pnl[key] : 0; set(id, krw(value)); tone(id, value); });
-      set('feesPnl', pnl ? `−${krw(Math.abs(pnl.estimated_fees_krw))}` : '₩0');
-
-      $('openBtn').disabled = status.trade_in_progress || position.is_open || (status.live_mode && !status.session_armed);
-      $('closeBtn').disabled = status.trade_in_progress || !position.is_open || !position.managed || (status.live_mode && !status.session_armed);
-      $('automationBtn').disabled = status.trade_in_progress || (status.live_mode && !status.session_armed);
-      set('automationBtn', status.automation_enabled ? 'Pause auto' : 'Start auto');
-      set('armBtn', status.live_mode ? (status.session_armed ? 'Disarm session' : 'Arm session') : 'Live disabled');
-      $('armBtn').disabled = !status.live_mode;
-      set('controlCopy', position.source === 'external' ? 'An existing account hedge was detected. It is intentionally observe-only and cannot be closed or increased by this app.' : 'Dry-run orders model both legs. Live orders require both configuration gates and a per-session phrase.');
-
-      const errors = Object.values(status.errors || {});
-      set('errorBox', errors.join(' · ')); $('errorBox').classList.toggle('show', errors.length > 0);
-      renderActivity(next.activity || []);
-      if (!formInitialized) { populateForm(settings); formInitialized = true; }
-    }
-
-    function populateForm(s) {
-      $('symbol').value = s.symbol; $('entry').value = s.entry_kimp_below_pct; $('exit').value = s.exit_kimp_above_pct;
-      $('amount').value = s.order_amount_krw; $('leverage').value = s.leverage; $('slippage').value = s.max_slippage_bps;
-      $('interval').value = s.poll_interval_seconds; $('stopEnabled').checked = s.stop_loss_enabled; $('stopLoss').value = s.stop_loss_kimp_below_pct;
-    }
-
-    function renderActivity(items) {
-      const root = $('activity'); root.replaceChildren();
-      items.slice(0, 10).forEach(item => {
-        const event = document.createElement('div'); event.className = 'event';
-        const dot = document.createElement('span'); dot.className = 'event-dot';
-        const copy = document.createElement('div'); const title = document.createElement('strong'); const text = document.createElement('p');
-        title.textContent = item.label; text.textContent = `${item.message} · ${new Date(item.time).toLocaleTimeString()}`;
-        copy.append(title, text); event.append(dot, copy); root.append(event);
-      });
-    }
-
-    async function refresh() {
-      if (requestInFlight) return;
-      requestInFlight = true;
-      try { render(await api('/api/state')); } catch (error) { toast(error.message); }
-      finally { requestInFlight = false; }
-    }
-
-    $('settingsForm').addEventListener('submit', async event => {
-      event.preventDefault();
-      const changes = {
-        symbol: $('symbol').value.trim().toUpperCase(),
-        entry_kimp_below_pct: Number($('entry').value), exit_kimp_above_pct: Number($('exit').value),
-        order_amount_krw: Number($('amount').value), leverage: Number($('leverage').value),
-        max_slippage_bps: Number($('slippage').value), poll_interval_seconds: Number($('interval').value),
-        stop_loss_enabled: $('stopEnabled').checked, stop_loss_kimp_below_pct: Number($('stopLoss').value)
-      };
-      try { render(await api('/api/settings', {method:'PATCH', body:JSON.stringify(changes)})); toast('Settings applied'); }
-      catch (error) { toast(error.message); }
-    });
-    $('refreshBtn').addEventListener('click', async () => { try { render(await api('/api/refresh', {method:'POST'})); toast('Market snapshot refreshed'); } catch (error) { toast(error.message); } });
-    $('automationBtn').addEventListener('click', async () => { try { render(await api('/api/control/automation', {method:'POST', body:JSON.stringify({enabled: !state.status.automation_enabled})})); } catch (error) { toast(error.message); } });
-    $('armBtn').addEventListener('click', async () => {
-      try {
-        if (state.status.session_armed) render(await api('/api/control/disarm', {method:'POST'}));
-        else { const phrase = window.prompt(`Type exactly: ${state.risk.arm_phrase}`); if (phrase != null) render(await api('/api/control/arm', {method:'POST', body:JSON.stringify({phrase})})); }
-      } catch (error) { toast(error.message); }
-    });
-    $('openBtn').addEventListener('click', async () => { if (!window.confirm(`Open a ${state.status.live_mode ? 'LIVE' : 'SIMULATED'} hedge? Spot cash plus futures margin is capped at ₩10,000.`)) return; try { render(await api('/api/trades/open', {method:'POST'})); toast('Hedge opened'); } catch (error) { toast(error.message); } });
-    $('closeBtn').addEventListener('click', async () => { if (!window.confirm('Close the app-managed hedge on both exchanges?')) return; try { render(await api('/api/trades/close', {method:'POST'})); toast('Hedge closed'); } catch (error) { toast(error.message); } });
-
-    refresh();
-    window.setInterval(refresh, 2500);
-  </script>
+  <script type="module" src="/static/dashboard.mjs?v=trade-log-v3"></script>
 </body>
 </html>

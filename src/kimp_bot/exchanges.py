@@ -3,13 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 import time
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 import ccxt
+import requests
 
 from kimp_bot.bithumb_v2 import BithumbV2Error, BithumbV2PrivateClient
-from kimp_bot.config import HARD_MAX_EXPERIMENT_KRW
 from kimp_bot.core import Quote
+
+
+READ_RETRY_DELAYS = (0.25, 0.75)
+ReadResult = TypeVar("ReadResult")
 
 
 @dataclass(frozen=True)
@@ -32,6 +36,10 @@ class FuturesPosition:
     unrealized_pnl_usdt: float = 0.0
     leverage: float | None = None
     liquidation_price_usdt: float | None = None
+    initial_margin_usdt: float | None = None
+    maintenance_margin_usdt: float | None = None
+    margin_ratio_pct: float | None = None
+    short_roe_pct: float | None = None
 
 
 @dataclass(frozen=True)
@@ -40,6 +48,9 @@ class FuturesAccount:
     usdt_total: float = 0.0
     collateral_currency: str = "USDT"
     position: FuturesPosition = FuturesPosition()
+    margin_balance_usdt: float | None = None
+    maintenance_margin_usdt: float | None = None
+    margin_ratio_pct: float | None = None
 
 
 @dataclass(frozen=True)
@@ -56,6 +67,15 @@ def _number(value: object, default: float = 0.0) -> float:
         return float(value) if value is not None else default
     except (TypeError, ValueError):
         return default
+
+
+def _optional_number(value: object) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _quote_from_ticker(ticker: dict[str, Any]) -> Quote:
@@ -94,6 +114,17 @@ def _find_average_buy_price(info: object, symbol: str) -> float | None:
     return None
 
 
+def _retry_read(operation: Callable[[], ReadResult]) -> ReadResult:
+    for attempt in range(len(READ_RETRY_DELAYS) + 1):
+        try:
+            return operation()
+        except (ccxt.NetworkError, requests.Timeout, requests.ConnectionError):
+            if attempt == len(READ_RETRY_DELAYS):
+                raise
+            time.sleep(READ_RETRY_DELAYS[attempt])
+    raise AssertionError("unreachable")
+
+
 class BithumbSpotClient:
     def __init__(self) -> None:
         api_key = os.getenv("BITHUMB_API_KEY", "")
@@ -118,12 +149,17 @@ class BithumbSpotClient:
         return f"{symbol.upper()}/KRW"
 
     def fetch_quote(self, symbol: str) -> Quote:
-        return _quote_from_ticker(self.exchange.fetch_ticker(self.market_symbol(symbol)))
+        ticker = _retry_read(lambda: self.exchange.fetch_ticker(self.market_symbol(symbol)))
+        return _quote_from_ticker(ticker)
 
     def fetch_usdt_krw_quote(self) -> Quote:
-        return _quote_from_ticker(self.exchange.fetch_ticker("USDT/KRW"))
+        ticker = _retry_read(lambda: self.exchange.fetch_ticker("USDT/KRW"))
+        return _quote_from_ticker(ticker)
 
     def fetch_account(self, symbol: str) -> SpotAccount:
+        return _retry_read(lambda: self._fetch_account_once(symbol))
+
+    def _fetch_account_once(self, symbol: str) -> SpotAccount:
         if self.private_v2 is not None:
             accounts = self.private_v2.fetch_accounts()
             by_currency = {str(item.get("currency") or "").upper(): item for item in accounts}
@@ -170,15 +206,18 @@ class BithumbSpotClient:
         amount: float,
         limit_price: float,
         timeout_seconds: int,
+        capital_cap_krw: float,
     ) -> OrderFill:
         market = self.market_symbol(symbol)
         precise_amount = float(self.exchange.amount_to_precision(market, amount))
         precise_price = float(self.exchange.price_to_precision(market, limit_price))
-        if precise_amount * precise_price > HARD_MAX_EXPERIMENT_KRW:
-            capped_amount = HARD_MAX_EXPERIMENT_KRW / precise_price
+        if precise_amount * precise_price > capital_cap_krw:
+            capped_amount = capital_cap_krw / precise_price
             precise_amount = float(self.exchange.amount_to_precision(market, capped_amount))
-        if precise_amount <= 0 or precise_amount * precise_price > HARD_MAX_EXPERIMENT_KRW:
-            raise ValueError("Bithumb order blocked by the immutable 10,000 KRW cap")
+        if precise_amount <= 0 or precise_amount * precise_price > capital_cap_krw:
+            raise ValueError(
+                f"Bithumb order blocked by the configured {capital_cap_krw:,.0f} KRW cap"
+            )
         if self.private_v2 is not None:
             order = self.private_v2.create_order(
                 {
@@ -337,39 +376,50 @@ class BinanceFuturesClient:
         return f"{symbol.upper()}/USDT:USDT"
 
     def fetch_quote(self, symbol: str) -> Quote:
-        return _quote_from_ticker(self.exchange.fetch_ticker(self.market_symbol(symbol)))
+        ticker = _retry_read(lambda: self.exchange.fetch_ticker(self.market_symbol(symbol)))
+        return _quote_from_ticker(ticker)
 
     def fetch_account(self, symbol: str) -> FuturesAccount:
+        return _retry_read(lambda: self._fetch_account_once(symbol))
+
+    def _fetch_account_once(self, symbol: str) -> FuturesAccount:
         market = self.market_symbol(symbol)
         balance = self.exchange.fetch_balance()
-        positions = self.exchange.fetch_positions()
-        same_asset = [
-            item
-            for item in positions
-            if str(item.get("symbol") or "").upper().startswith(f"{symbol.upper()}/")
+        fetch_positions_risk = getattr(self.exchange, "fetch_positions_risk", None)
+        positions = (
+            fetch_positions_risk([market])
+            if fetch_positions_risk is not None
+            else self.exchange.fetch_positions()
+        )
+        matching_market = [
+            item for item in positions if str(item.get("symbol") or "").upper() == market
         ]
-        parsed = [self._parse_position(item) for item in same_asset]
+        parsed = [self._parse_position(item) for item in matching_market]
         selected = next(
-            (
-                item
-                for item in parsed
-                if item.market == market and item.side == "short" and item.base_size > 0
-            ),
+            (item for item in parsed if item.side == "short" and item.base_size > 0),
             None,
         )
         if selected is None:
-            selected = next(
-                (item for item in parsed if item.side == "short" and item.base_size > 0),
-                None,
-            )
-        if selected is None:
-            selected = next((item for item in parsed if item.market == market), FuturesPosition())
-        collateral = balance.get(selected.quote_currency) or {}
+            selected = next(iter(parsed), FuturesPosition())
+        collateral = balance.get("USDT") or {}
+        info = balance.get("info") if isinstance(balance.get("info"), dict) else {}
+        margin_balance = _optional_number(info.get("totalMarginBalance"))
+        maintenance_margin = _optional_number(info.get("totalMaintMargin"))
+        margin_ratio_pct = None
+        if margin_balance is not None and margin_balance > 0 and maintenance_margin is not None:
+            margin_ratio_pct = maintenance_margin / margin_balance * 100
+        if maintenance_margin is None:
+            maintenance_margin = selected.maintenance_margin_usdt
+        if margin_ratio_pct is None:
+            margin_ratio_pct = selected.margin_ratio_pct
         return FuturesAccount(
             usdt_free=_number(collateral.get("free")),
             usdt_total=_number(collateral.get("total")),
-            collateral_currency=selected.quote_currency,
+            collateral_currency="USDT",
             position=selected,
+            margin_balance_usdt=margin_balance,
+            maintenance_margin_usdt=maintenance_margin,
+            margin_ratio_pct=margin_ratio_pct,
         )
 
     def _parse_position(self, position: dict | None) -> FuturesPosition:
@@ -382,6 +432,13 @@ class BinanceFuturesClient:
         if side not in {"long", "short"} or base_size <= 0:
             side = "flat"
             base_size = 0.0
+        initial_margin = _optional_number(position.get("initialMargin"))
+        maintenance_margin = _optional_number(position.get("maintenanceMargin"))
+        margin_ratio = _optional_number(position.get("marginRatio"))
+        short_roe = _optional_number(position.get("percentage"))
+        unrealized_pnl = _number(position.get("unrealizedPnl"))
+        if short_roe is None and initial_margin is not None and initial_margin > 0:
+            short_roe = unrealized_pnl / initial_margin * 100
         return FuturesPosition(
             market=str(position.get("symbol")) if position.get("symbol") else None,
             quote_currency=(
@@ -393,15 +450,33 @@ class BinanceFuturesClient:
             base_size=base_size,
             entry_price_usdt=_number(position.get("entryPrice")) or None,
             mark_price_usdt=_number(position.get("markPrice")) or None,
-            unrealized_pnl_usdt=_number(position.get("unrealizedPnl")),
+            unrealized_pnl_usdt=unrealized_pnl,
             leverage=_number(position.get("leverage")) or None,
             liquidation_price_usdt=_number(position.get("liquidationPrice")) or None,
+            initial_margin_usdt=initial_margin,
+            maintenance_margin_usdt=maintenance_margin,
+            margin_ratio_pct=margin_ratio * 100 if margin_ratio is not None else None,
+            short_roe_pct=short_roe,
         )
 
     def set_leverage(self, symbol: str, leverage: int) -> None:
         if leverage not in {1, 2}:
             raise ValueError("Leverage is hard-limited to 1x or 2x")
         self.exchange.set_leverage(leverage, self.market_symbol(symbol))
+
+    def base_amount_step(self, symbol: str) -> float:
+        market_symbol = self.market_symbol(symbol)
+        self.exchange.load_markets()
+        market = self.exchange.market(market_symbol)
+        contract_size = _number(market.get("contractSize"), 1.0) or 1.0
+        amount_precision = _number((market.get("precision") or {}).get("amount"))
+        if amount_precision <= 0:
+            raise RuntimeError(f"Binance amount precision is unavailable for {market_symbol}")
+        if self.exchange.precisionMode == ccxt.TICK_SIZE:
+            contract_step = amount_precision
+        else:
+            contract_step = 10 ** (-int(amount_precision))
+        return contract_step * contract_size
 
     def place_short(self, symbol: str, base_amount: float) -> OrderFill:
         return self._place_futures_order(symbol, "sell", base_amount, reduce_only=False)
@@ -441,15 +516,25 @@ class BinanceFuturesClient:
             None,
             params,
         )
-        if order.get("id") and order.get("filled") is None:
-            order = self.exchange.fetch_order(str(order["id"]), market_symbol)
+        average = _number(order.get("average"), _number(order.get("price")))
+        filled_missing = order.get("filled") is None
+        if order.get("id") and (filled_missing or average <= 0):
+            try:
+                order = self.exchange.fetch_order(str(order["id"]), market_symbol)
+            except ccxt.BaseError:
+                if filled_missing:
+                    raise
         filled_contracts = _number(order.get("filled"), precise_contracts)
         average = _number(order.get("average"), _number(order.get("price")))
+        filled_base = filled_contracts * contract_size
+        cost = _number(order.get("cost"))
+        if average <= 0 and filled_base > 0 and cost > 0:
+            average = cost / filled_base
         return OrderFill(
             order_id=str(order.get("id", "unknown")),
-            filled_base=filled_contracts * contract_size,
+            filled_base=filled_base,
             average_price=average,
-            cost=_number(order.get("cost"), filled_contracts * contract_size * average),
+            cost=cost or filled_base * average,
             status=str(order.get("status", "unknown")),
         )
 

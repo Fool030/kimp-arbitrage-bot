@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 import uvicorn
 
 from kimp_bot.config import load_config
@@ -16,8 +17,15 @@ from kimp_bot.service import ServiceError, TradingService
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
-def create_app(config_path: str = "config/settings.yaml") -> FastAPI:
-    service = TradingService(load_config(config_path))
+class NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope: dict[str, Any]):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+def create_app(config_path: str | Path = "config/settings.yaml") -> FastAPI:
+    service = TradingService(load_config(config_path), config_path=config_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -29,19 +37,38 @@ def create_app(config_path: str = "config/settings.yaml") -> FastAPI:
 
     app = FastAPI(title="Parallax — Market-Neutral Basis", lifespan=lifespan)
     app.state.trading_service = service
+    app.mount("/static", NoCacheStaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", response_class=HTMLResponse)
     def dashboard() -> HTMLResponse:
-        return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
+        return HTMLResponse(
+            (STATIC_DIR / "index.html").read_text(encoding="utf-8"),
+            headers={"Cache-Control": "no-cache"},
+        )
 
     @app.get("/api/state")
     def state() -> dict[str, Any]:
         return service.get_state()
 
+    @app.get("/api/trades/logs")
+    def trade_logs(limit: int = 100) -> dict[str, Any]:
+        try:
+            logs = service.get_trade_logs(limit=min(limit, 500))
+            return {"trades": logs}
+        except Exception as exc:
+            raise _http_error(exc) from exc
+
+    @app.get("/api/performance")
+    def performance(limit: int = 500) -> dict[str, Any]:
+        try:
+            return service.get_performance(limit=min(limit, 500))
+        except Exception as exc:
+            raise _http_error(exc) from exc
+
     @app.post("/api/refresh")
     def refresh() -> dict[str, Any]:
         try:
-            service.poll_once(evaluate=False)
+            service.refresh_once()
             return service.get_state()
         except Exception as exc:
             raise _http_error(exc) from exc
@@ -58,6 +85,14 @@ def create_app(config_path: str = "config/settings.yaml") -> FastAPI:
     def arm(payload: dict[str, Any]) -> dict[str, Any]:
         try:
             service.arm_session(str(payload.get("phrase", "")))
+            return service.get_state()
+        except Exception as exc:
+            raise _http_error(exc) from exc
+
+    @app.post("/api/control/arm-max")
+    def arm_max(payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            service.arm_max_session(str(payload.get("phrase", "")))
             return service.get_state()
         except Exception as exc:
             raise _http_error(exc) from exc

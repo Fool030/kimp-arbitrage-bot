@@ -2,12 +2,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from kimp_bot.fx import UsdKrwFxClient
+from kimp_bot.fx import FxRate, FxUnavailable, UsdKrwFxClient
 
 
 class FakeResponse:
@@ -73,3 +74,22 @@ class FxTests(unittest.TestCase):
         self.assertEqual(rate.rate, 1486.87)
         self.assertTrue(rate.is_fallback)
         self.assertIn("fallback", rate.source)
+
+    def test_expired_cache_is_rejected_when_all_sources_fail(self) -> None:
+        session = FakeSession([FakeResponse({}, error=True), FakeResponse({}, error=True)])
+        client = UsdKrwFxClient(session=session, cache_seconds=60)
+        client._cached = FxRate(
+            rate=1_100,
+            source="Expired test cache",
+            as_of=datetime(2020, 1, 1, tzinfo=timezone.utc),
+        )
+        client._cache_deadline = 100.0
+
+        with patch("kimp_bot.fx.time.monotonic", return_value=101.0):
+            with self.assertRaisesRegex(
+                FxUnavailable,
+                "USD/KRW sources unavailable",
+            ):
+                client.fetch_usd_krw()
+
+        self.assertEqual(len(session.calls), 2)
