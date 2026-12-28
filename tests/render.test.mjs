@@ -27,6 +27,7 @@ class FakeElement {
     this.children = [];
     this.classList = new FakeClassList();
     this.attributes = {};
+    this.style = {};
     this.textContent = '';
   }
 

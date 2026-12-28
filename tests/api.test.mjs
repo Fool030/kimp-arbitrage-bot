@@ -24,12 +24,17 @@ test('dashboard API sends state and report reads with JSON headers', async () =>
   });
 
   assert.deepEqual(await api.getState(), {path: '/api/state'});
+  await api.getPremiumHistory();
   await api.getTradeLogs(25);
   await api.getPerformance(75);
 
   assert.deepEqual(calls, [
     {
       path: '/api/state',
+      options: {headers: {'Content-Type': 'application/json'}},
+    },
+    {
+      path: '/api/premium/history',
       options: {headers: {'Content-Type': 'application/json'}},
     },
     {

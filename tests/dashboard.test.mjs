@@ -57,3 +57,100 @@ test('dashboard controller keeps API reads separate from rendering', async () =>
     ],
   ]);
 });
+
+function fakeDashboard(states, history) {
+  const calls = [];
+  const rendered = [];
+  const dashboard = createDashboard({
+    api: {
+      getState: async () => states.shift(),
+      getPremiumHistory: history,
+      getTradeLogs: async () => { calls.push('trades'); return {trades: []}; },
+      getPerformance: async () => { calls.push('performance'); return {}; },
+    },
+    renderer: {
+      renderSnapshot: () => rendered.push('snapshot'),
+      renderPremiumHistory: (value, error) => rendered.push([value, error]),
+      renderTradeLogs() {},
+      renderPerformance() {},
+      toast(message) { assert.fail(message); },
+    },
+    documentRef: {},
+    windowRef: {},
+  });
+  return {calls, dashboard, rendered};
+}
+
+const snapshot = (isOpen, inProgress = false) => ({
+  status: {trade_in_progress: inProgress}, position: {is_open: isOpen},
+});
+
+test('reports reload once after an automatic close has fully finished', async () => {
+  const {calls, dashboard} = fakeDashboard([
+    snapshot(false), snapshot(true), snapshot(false, true), snapshot(false), snapshot(false),
+  ]);
+
+  await dashboard.refresh();
+  await dashboard.refresh();
+  await dashboard.refresh();
+  assert.deepEqual(calls, []);
+  await dashboard.refresh();
+  await dashboard.refresh();
+  assert.deepEqual(calls, ['trades', 'performance']);
+});
+
+test('premium history redraws the chart and reports a failure inline', async () => {
+  const history = {symbol: 'XRP', points: []};
+  const replies = [async () => history, async () => { throw new Error('Not Found'); }];
+  const {dashboard, rendered} = fakeDashboard([snapshot(false)], () => replies.shift()());
+
+  await dashboard.refresh();
+  await dashboard.loadPremiumHistory();
+  await dashboard.loadPremiumHistory();
+
+  assert.deepEqual(rendered, [
+    'snapshot', [history, undefined], 'snapshot', [null, 'Not Found'], 'snapshot',
+  ]);
+});
+
+function themeHarness(theme, localStorage) {
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) {
+      elements.set(id, {
+        listeners: {}, textContent: '',
+        addEventListener(type, listener) { this.listeners[type] = listener; },
+      });
+    }
+    return elements.get(id);
+  };
+  const root = {dataset: {theme}};
+  const pending = () => new Promise(() => {});
+  const dashboard = createDashboard({
+    api: {getState: pending, getPremiumHistory: pending, getTradeLogs: pending, getPerformance: pending},
+    renderer: {},
+    documentRef: {documentElement: root, getElementById: element, querySelectorAll: () => []},
+    windowRef: {localStorage, setInterval: () => 1},
+  });
+  dashboard.start();
+  return {button: element('themeBtn'), root};
+}
+
+test('theme button switches between dark and light and remembers the choice', () => {
+  const saved = {};
+  const {button, root} = themeHarness('dark', {setItem: (key, value) => { saved[key] = value; }});
+
+  assert.equal(button.textContent, 'Light mode');
+  button.listeners.click();
+  assert.deepEqual([root.dataset.theme, button.textContent, saved.theme], ['light', 'Dark mode', 'light']);
+  button.listeners.click();
+  assert.deepEqual([root.dataset.theme, button.textContent, saved.theme], ['dark', 'Light mode', 'dark']);
+});
+
+test('theme button starts from a saved light theme and works without storage', () => {
+  const {button, root} = themeHarness('light', {setItem() { throw new Error('blocked'); }});
+
+  assert.equal(button.textContent, 'Dark mode');
+  button.listeners.click();
+  assert.equal(root.dataset.theme, 'dark');
+});

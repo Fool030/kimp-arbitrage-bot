@@ -1,238 +1,265 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
   <link rel="icon" href="data:,">
   <title>Parallax — Market-Neutral Basis</title>
-  <link rel="stylesheet" href="/static/dashboard.css?v=trade-log-v3">
+  <script src="/static/theme.js?v=console-v3"></script>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&amp;display=swap">
+  <link rel="stylesheet" href="/static/dashboard.css?v=console-v3">
 </head>
 <body>
-  <div class="shell">
-    <header>
+  <div class="app">
+    <div class="sidebar">
       <div class="brand">
-        <div class="brand-mark">Parallax.</div>
-        <div class="brand-sub">Korean premium arbitrage</div>
+        <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M3 21 13 5"></path><path d="M13 21 23 5"></path></svg>
+        <span>Parallax</span>
       </div>
-      <div class="header-actions">
-        <div id="capitalCapLabel" class="cap-pill">Capital cap · —</div>
-        <div class="status-pill"><span id="connectionDot" class="dot"></span><span id="connectionText">Connecting</span></div>
-      </div>
-    </header>
+      <nav class="view-tabs" role="tablist" aria-label="Dashboard sections" aria-orientation="vertical">
+        <button id="overviewTab" class="view-tab active" type="button" role="tab" aria-selected="true" aria-controls="overviewView" data-view="overview">Overview</button>
+        <button id="portfolioTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="portfolioView" data-view="portfolio" tabindex="-1">Position</button>
+        <button id="tradesTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="tradesView" data-view="trades" tabindex="-1">Trades</button>
+        <button id="performanceTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="performanceView" data-view="performance" tabindex="-1">Performance</button>
+        <button id="activityTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="activityView" data-view="activity" tabindex="-1">Activity</button>
+        <button id="settingsTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="settingsView" data-view="settings" tabindex="-1">Settings</button>
+      </nav>
+      <dl class="venues">
+        <div><dt>Bithumb</dt><dd id="bithumbStatus">Connecting</dd></div>
+        <div><dt>Binance</dt><dd id="binanceStatus">Connecting</dd></div>
+        <div><dt>USD/KRW</dt><dd id="usdKrwRate">—</dd></div>
+      </dl>
+      <button id="themeBtn" class="theme-toggle" type="button">Light mode</button>
+    </div>
 
-    <nav class="view-tabs" role="tablist" aria-label="Dashboard sections">
-      <button id="overviewTab" class="view-tab active" type="button" role="tab" aria-selected="true" aria-controls="overviewView" data-view="overview">Overview</button>
-      <button id="portfolioTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="portfolioView" data-view="portfolio" tabindex="-1">Portfolio &amp; risk</button>
-      <button id="performanceTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="performanceView" data-view="performance" tabindex="-1">Performance</button>
-      <button id="tradesTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="tradesView" data-view="trades" tabindex="-1">Trading log</button>
-      <button id="activityTab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="activityView" data-view="activity" tabindex="-1">Activity</button>
-    </nav>
+    <main class="main">
+      <header class="page-head">
+        <h1 id="viewTitle">Overview</h1>
+        <div class="mode"><span id="modeDot" class="dot"></span><span id="modeTag">Connecting</span></div>
+        <div class="muted">Updated <span id="updatedAt">—</span></div>
+        <button id="refreshBtn" class="btn" type="button">Refresh</button>
+      </header>
+      <p id="errorBox" class="error-box" role="status" hidden></p>
 
-    <div class="layout">
-      <main class="main">
-        <section id="overviewView" class="view-panel" role="tabpanel" aria-labelledby="overviewTab" data-view-panel="overview">
-          <section class="hero">
-            <div class="premium">
-              <div class="eyebrow">Live executable premium · <span id="heroSymbol">XRP</span></div>
-              <div id="premiumValue" class="premium-value">—<span>%</span></div>
-              <div class="hero-note">
-                <div>Entry side <strong id="entryPremium">—</strong></div>
-                <div>Exit side <strong id="exitPremium">—</strong></div>
-                <div>Updated <strong id="updatedAt">—</strong></div>
+      <section id="overviewView" class="view-panel" role="tabpanel" aria-labelledby="overviewTab" data-view-panel="overview">
+        <div class="hero">
+          <section class="premium">
+            <div class="premium-head">
+              <div class="premium-now"><h2>Kimchi premium, <span id="heroSymbol">XRP</span></h2><div id="premiumValue" class="premium-value">—</div></div>
+              <div class="quote">If opened now<strong id="entryPremium">—</strong></div>
+              <div class="quote">If closed now<strong id="exitPremium">—</strong></div>
+              <div class="quote">Signal<strong id="signalName">—</strong></div>
+            </div>
+            <div id="premiumChart" class="premium-chart" role="img" aria-label="No premium readings yet"></div>
+            <div id="premiumAxis" class="premium-axis" aria-hidden="true"></div>
+            <p id="premiumNote" class="premium-note"></p>
+          </section>
+
+          <section class="trade-panel" aria-labelledby="tradeTitle">
+            <div>
+              <h2 id="tradeTitle">Open hedge</h2>
+              <div id="netPnl" class="panel-value">—</div>
+              <div id="tradeCaption" class="muted"></div>
+            </div>
+            <button id="openBtn" class="btn primary" type="button" disabled>Open hedge</button>
+            <button id="closeBtn" class="btn primary" type="button" hidden>Close hedge</button>
+            <p id="controlCopy" class="control-copy" hidden></p>
+            <dl class="facts">
+              <div><dt>Opens at</dt><dd id="ruleOpen">—</dd></div>
+              <div><dt>Closes at</dt><dd id="ruleClose">—</dd></div>
+              <div><dt>Stops at</dt><dd id="ruleStop">—</dd></div>
+              <div><dt>Leverage</dt><dd id="ruleLeverage">—</dd></div>
+              <div><dt>Entries today</dt><dd id="ruleEntries">—</dd></div>
+            </dl>
+            <div class="controls">
+              <div class="control">
+                <div><strong id="sessionTitle">Session</strong><span id="sessionState">—</span></div>
+                <div class="control-buttons"><button id="maxArmBtn" class="btn" type="button" hidden>Arm max</button><button id="armBtn" class="btn" type="button" hidden>Arm</button></div>
+              </div>
+              <div class="control">
+                <div><strong>Auto trading</strong><span id="automationState">—</span></div>
+                <button id="automationBtn" class="btn" type="button" disabled>Start</button>
               </div>
             </div>
-            <div class="hero-side">
-              <div>
-                <div class="eyebrow">Strategy window</div>
-                <div class="threshold-track"></div>
-                <div class="thresholds">
-                  <div><div class="eyebrow">Enter below</div><strong id="entryTarget">0.00%</strong></div>
-                  <div><div class="eyebrow">Exit above</div><strong id="exitTarget">1.50%</strong></div>
-                </div>
-              </div>
-              <div class="signal"><div><div class="eyebrow">Current signal</div><div id="signalName" class="signal-name">Hold</div></div><div id="modeTag" class="signal-tag">Dry run</div></div>
-            </div>
           </section>
+        </div>
 
-          <section class="summary-grid" aria-label="Strategy summary">
-            <article class="summary-card">
-              <div class="summary-head"><div class="summary-title">Net P&amp;L</div><div class="panel-meta">After fees</div></div>
-              <div id="netPnl" class="summary-value">₩0</div>
-              <div class="summary-caption">Mark-to-market across both legs</div>
-            </article>
-            <article class="summary-card">
-              <div class="summary-head"><div class="summary-title">Position</div><div id="positionMode" class="panel-meta">No position</div></div>
-              <div class="position-state"><div id="positionName" class="position-name">Flat</div><div id="positionBadge" class="position-badge">Ready</div></div>
-            </article>
-            <article class="summary-card">
-              <div class="summary-head"><div class="summary-title">Hedge ratio</div><div class="panel-meta">Exposure</div></div>
-              <div id="hedgeRatio" class="summary-value">—</div>
-              <div id="hedgeCaption" class="summary-caption">Spot vs futures short</div>
-            </article>
-          </section>
+        <section class="strip account" aria-label="Account">
+          <div class="figure"><div class="figure-label">Distance to liquidation</div><div id="liquidationDistance" class="figure-value">—</div><div id="liquidationCaption" class="figure-caption">—</div></div>
+          <div class="figure"><div class="figure-label">Capital in use</div><div id="capitalUsed" class="figure-value">—</div><div id="capitalCaption" class="figure-caption">—</div></div>
+          <div class="figure"><div id="overviewRoeLabel" class="figure-label">Strategy ROE</div><div id="overviewRoe" class="figure-value">—</div><div id="overviewRoeCaption" class="figure-caption">—</div></div>
+          <div class="figure"><div class="figure-label">Free on Bithumb</div><div id="freeKrw" class="figure-value">—</div><div id="freeKrwCaption" class="figure-caption">—</div></div>
+          <div class="figure"><div class="figure-label">Free on Binance</div><div id="freeUsdt" class="figure-value">—</div><div id="freeUsdtCaption" class="figure-caption">—</div></div>
         </section>
 
-        <section id="portfolioView" class="view-panel" role="tabpanel" aria-labelledby="portfolioTab" data-view-panel="portfolio" hidden>
-          <div class="view-heading"><h1>Portfolio &amp; risk</h1><p>Position health, marked profit drivers, hard limits, and spendable balances.</p></div>
-          <section class="portfolio-grid">
-            <article class="panel">
-              <div class="panel-head compact"><div class="panel-title">Hedge position</div><div class="panel-statuses"><div id="positionRiskStatus" class="panel-meta">Flat</div><div id="hedgeStateBadge" class="position-badge">Ready</div></div></div>
-              <div class="position-visual">
-                <div class="hedge-verdict"><strong id="hedgeVerdict">No position</strong><span>Short / spot exposure</span></div>
-                <div id="hedgePair" class="hedge-pair" data-state="flat" role="img" aria-label="No active hedge">
-                  <div class="hedge-leg spot"><div class="hedge-leg-label"><span class="hedge-leg-venue">Bithumb</span><span class="hedge-leg-side">Spot · long</span></div><strong id="spotLaneValue">—</strong></div>
-                  <div class="hedge-leg short"><div class="hedge-leg-label"><span class="hedge-leg-venue">Binance</span><span class="hedge-leg-side">Perpetual · short</span></div><strong id="shortLaneValue">—</strong></div>
-                </div>
-                <div class="position-facts">
-                  <div class="position-fact"><span>Entry premium</span><strong id="positionEntry">—</strong></div>
-                  <div class="liquidation-buffer"><div class="buffer-head"><span>Liquidation headroom</span><strong id="liquidationPrice">—</strong></div><div class="buffer-track" role="progressbar" aria-label="Liquidation headroom" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0"><div id="liquidationBuffer" class="buffer-fill"></div></div></div>
-                </div>
-              </div>
-            </article>
-
-            <article class="panel risk-panel">
-              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Risk limits</div><div class="panel-subtitle">Server-enforced guardrails</div></div></div>
-              <div class="risk-meters">
-                <div class="risk-meter"><div class="risk-meter-head"><span>Capital budget</span><strong id="configuredAmount">—</strong></div><div id="capitalMeter" class="meter-track" role="progressbar" aria-label="Capital budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
-                <div class="risk-meter"><div class="risk-meter-head"><span>Daily entries</span><strong id="dailyEntries">—</strong></div><div id="entryMeter" class="meter-track" role="progressbar" aria-label="Daily entries used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
-                <div class="risk-meter"><div class="risk-meter-head"><span>Leverage · 2× max</span><strong id="riskLeverage">—</strong></div><div id="leverageMeter" class="meter-track" role="progressbar" aria-label="Maximum leverage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
-              </div>
-            </article>
-
-            <article class="panel pnl-attribution-panel">
-              <div class="panel-head compact">
-                <div class="panel-title-group"><div class="panel-title">Position P&amp;L attribution</div><div class="panel-subtitle">Break down the marked result by driver or trading leg</div></div>
-                <div class="segmented-control" aria-label="Position profit attribution view">
-                  <button class="segmented-button" type="button" data-pnl-view="drivers" aria-pressed="true">Drivers</button>
-                  <button class="segmented-button" type="button" data-pnl-view="legs" aria-pressed="false">Trading legs</button>
-                </div>
-              </div>
-              <div class="pnl-total"><span>Net after fees</span><strong id="marketNetPnl">₩0</strong></div>
-              <div id="pnlChart" class="pnl-chart" role="group" aria-label="Position profit and loss attribution"></div>
-              <p id="pnlDetail" class="pnl-detail">No verified hedge is available for attribution.</p>
-            </article>
-
-            <article class="panel liquidity-panel">
-              <div class="panel-head compact">
-                <div class="panel-title-group"><div class="panel-title">Available balances</div><div id="accountStatus" class="panel-subtitle">Waiting for APIs</div></div>
-              </div>
-              <div id="liquidityList" class="liquidity-list">
-                <article class="liquidity-account">
-                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Bithumb</span><strong class="liquidity-name">KRW cash</strong></div><div id="bithumbKrwRing" class="liquidity-share is-unavailable" role="img" aria-label="Bithumb KRW balance unavailable"><span id="bithumbKrwShare">—</span></div></div>
-                  <div class="liquidity-balance"><div class="liquidity-primary"><span>Available</span><strong id="bithumbKrwAvailable">—</strong></div><div class="liquidity-locked"><span>Locked</span><strong id="bithumbKrwLocked">—</strong></div></div>
-                </article>
-                <article class="liquidity-account">
-                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Bithumb</span><strong id="bithumbAssetLabel" class="liquidity-name">Asset</strong></div><div id="bithumbAssetRing" class="liquidity-share is-unavailable" role="img" aria-label="Bithumb asset balance unavailable"><span id="bithumbAssetShare">—</span></div></div>
-                  <div class="liquidity-balance"><div class="liquidity-primary"><span>Available</span><strong id="bithumbAssetAvailable">—</strong></div><div class="liquidity-locked"><span>Locked</span><strong id="bithumbAssetLocked">—</strong></div></div>
-                </article>
-                <article class="liquidity-account">
-                  <div class="liquidity-account-head"><div class="liquidity-identity"><span class="liquidity-venue">Binance</span><strong id="binanceBalanceLabel" class="liquidity-name">USDT collateral</strong></div><div id="binanceUsdtRing" class="liquidity-share is-unavailable" role="img" aria-label="Binance collateral balance unavailable"><span id="binanceUsdtShare">—</span></div></div>
-                  <div class="liquidity-balance"><div class="liquidity-primary"><span>Available</span><strong id="binanceUsdtAvailable">—</strong></div><div class="liquidity-locked"><span>Locked</span><strong id="binanceUsdtLocked">—</strong></div></div>
-                </article>
-                <div class="liquidity-foot"><span>Binance unrealized P&amp;L</span><strong id="binancePosition">—</strong></div>
-              </div>
-            </article>
-          </section>
-        </section>
-
-        <section id="performanceView" class="view-panel" role="tabpanel" aria-labelledby="performanceTab" data-view-panel="performance" hidden>
-          <div class="view-heading"><h1>Overall performance</h1><p id="performanceDescription">Track constant-FX balance profit and ROE without mixing exchange-rate revaluation into strategy results.</p></div>
-          <section class="performance-summary" aria-label="Overall performance summary">
-            <article class="summary-card"><div class="summary-title">Strategy profit</div><div id="performanceProfit" class="summary-value">₩0</div><div id="performanceProfitCaption" class="summary-caption">No constant-FX trades yet</div></article>
-            <article class="summary-card"><div class="summary-title">Overall ROE</div><div id="performanceRoe" class="summary-value">—</div><div id="performanceRoeCaption" class="summary-caption">Time-weighted across deployed trade capital</div></article>
-            <article class="summary-card"><div class="summary-title">S&amp;P 500 equivalent</div><div id="benchmarkProfit" class="summary-value">—</div><div id="benchmarkReturnCaption" class="summary-caption">Same capital and holding intervals</div></article>
-            <article class="summary-card"><div class="summary-title">Return difference</div><div id="outperformance" class="summary-value">—</div><div id="outperformanceCaption" class="summary-caption">Strategy ROE minus S&amp;P 500</div></article>
-          </section>
-          <section class="panel performance-controls" aria-label="Performance chart controls">
-            <div class="performance-control"><label for="performanceGranularity">Group by</label><select id="performanceGranularity"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select></div>
-            <div class="performance-control"><label for="performanceStart">From</label><input id="performanceStart" type="date"></div>
-            <div class="performance-control"><label for="performanceEnd">To</label><input id="performanceEnd" type="date"></div>
-            <div id="performanceRangeCaption" class="performance-range-caption" aria-live="polite">Charts use all balance-backed trades and reset to zero at the selected start.</div>
-          </section>
-          <section class="performance-chart-grid">
-            <article class="panel">
-              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Cumulative ROE</div><div id="performanceRoeChartSubtitle" class="panel-subtitle">Time-weighted return by day</div></div><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
-              <svg id="performanceRoeChart" class="performance-chart" viewBox="0 0 640 285" role="img" aria-label="No performance return data yet"></svg>
-            </article>
-            <article class="panel">
-              <div class="panel-head compact"><div class="panel-title-group"><div class="panel-title">Cumulative profit</div><div id="performanceProfitChartSubtitle" class="panel-subtitle">Actual KRW profit by day</div></div><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
-              <svg id="performanceProfitChart" class="performance-chart" viewBox="0 0 640 285" role="img" aria-label="No performance profit data yet"></svg>
-            </article>
-          </section>
-          <p id="performanceMethod" class="performance-note">Actual performance starts with the first trade that has complete before-and-after account snapshots.</p>
-          <article class="panel detail-panel">
-            <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Balance-backed intervals</div><div class="panel-subtitle">Exact profit and denominator behind each point</div></div><div id="performanceCoverage" class="panel-meta">No data</div></div>
-            <div class="performance-table-wrap">
-              <table class="performance-table">
-                <thead><tr><th>Closed</th><th>Symbol</th><th id="performanceCapitalHeader">Deployed capital</th><th>Strategy profit</th><th>ROE</th><th>S&amp;P 500 return</th></tr></thead>
-                <tbody id="performanceRows"><tr><td class="empty-log" colspan="6">Complete a live trade with both account snapshots to begin performance tracking.</td></tr></tbody>
+        <div class="columns ledger">
+          <section>
+            <div class="section-head"><h2>Open hedge</h2><span id="hedgeMeta" class="muted"></span></div>
+            <p id="hedgeEmpty" class="empty">No hedge is open. Both legs show up here once one is.</p>
+            <div id="hedgeTable" class="table-wrap" hidden>
+              <table class="table">
+                <thead><tr><th scope="col">Leg</th><th scope="col">Opened</th><th scope="col">Now</th><th scope="col" class="number">Profit</th></tr></thead>
+                <tbody id="hedgeRows"></tbody>
               </table>
             </div>
-          </article>
-        </section>
-
-        <section id="tradesView" class="view-panel" role="tabpanel" aria-labelledby="tradesTab" data-view-panel="trades" hidden>
-          <div class="view-heading"><h1>Trading log</h1><p>Completed hedge trades with executable entry and exit prices, premium, FX, and fee-adjusted returns.</p></div>
-          <section class="trade-log-summary" aria-label="Trading log summary">
-            <article class="summary-card"><div class="summary-title">Realized trades</div><div id="logTradeCount" class="summary-value">0</div><div id="logTradeCountCaption" class="summary-caption">No completed trades</div></article>
-            <article class="summary-card"><div class="summary-title">Strategy profit</div><div id="logNetPnl" class="summary-value">₩0</div><div id="logNetCaption" class="summary-caption">Constant-FX balance snapshots only</div></article>
-            <article class="summary-card"><div class="summary-title">Win rate</div><div id="logWinRate" class="summary-value">—</div><div id="logWinRateCaption" class="summary-caption">No realized outcomes</div></article>
-            <article class="summary-card"><div class="summary-title">Strategy ROE</div><div id="logReturn" class="summary-value">—</div><div id="logCapitalCaption" class="summary-caption">Time-weighted from deployed capital</div></article>
           </section>
-          <article class="panel">
-            <div class="panel-head"><div class="panel-title-group"><div class="panel-title">Completed trades</div><div class="panel-subtitle">Newest first · strategy profit fixes USD/KRW at entry and reports FX revaluation separately</div></div><div class="panel-meta">Up to 100</div></div>
-            <div class="trade-log-list">
-              <div class="trade-log-head" aria-hidden="true"><span>Trade</span><span>Strategy result</span><span>KIMP move</span><span>Size</span><span>Details</span></div>
-              <div id="tradeLogRows" class="trade-log-rows"><div class="empty-log">Open and close a managed hedge to create the first trading log.</div></div>
+          <section>
+            <div class="section-head"><h2>Recent trades</h2><button id="allTradesBtn" class="link" type="button">See all</button></div>
+            <p id="recentEmpty" class="empty">No trades yet. Closed hedges are listed here.</p>
+            <div id="recentTable" class="table-wrap" hidden>
+              <table class="table recent">
+                <thead><tr><th scope="col">Closed</th><th scope="col">Premium, open to close</th><th scope="col" class="number">Profit</th><th scope="col" class="number">ROE</th></tr></thead>
+                <tbody id="recentTrades"></tbody>
+              </table>
             </div>
-          </article>
-        </section>
+          </section>
+        </div>
+      </section>
 
-        <section id="activityView" class="view-panel" role="tabpanel" aria-labelledby="activityTab" data-view-panel="activity" hidden>
-          <div class="view-heading"><h1>Activity</h1><p>Recent market refreshes, strategy decisions, and order events in reverse chronological order.</p></div>
-          <article class="panel">
-            <div class="panel-head"><div class="panel-title">Event log</div><div class="panel-meta">Latest first</div></div>
-            <div id="activity" class="activity"></div>
-          </article>
-        </section>
-      </main>
+      <section id="portfolioView" class="view-panel" role="tabpanel" aria-labelledby="portfolioTab" data-view-panel="portfolio" hidden>
+        <div class="columns">
+          <section>
+            <div class="section-head"><h2>Hedge</h2><div class="panel-statuses"><span id="positionRiskStatus" class="muted">Flat</span><span id="hedgeStateBadge" class="position-badge">Ready</span></div></div>
+            <div class="hedge-verdict"><strong id="hedgeVerdict">No position</strong><span class="muted">Binance short against Bithumb spot</span></div>
+            <div id="hedgePair" class="hedge-pair" data-state="flat" role="img" aria-label="No active hedge">
+              <div class="hedge-leg"><span>Bithumb spot</span><strong id="spotLaneValue">—</strong></div>
+              <div class="hedge-leg"><span>Binance short</span><strong id="shortLaneValue">—</strong></div>
+            </div>
+            <dl class="facts">
+              <div><dt>Entry premium</dt><dd id="positionEntry">—</dd></div>
+              <div><dt>Liquidation price</dt><dd id="liquidationPrice">—</dd></div>
+            </dl>
+            <div class="meter-track" role="progressbar" aria-label="Liquidation headroom" aria-valuemin="0" aria-valuemax="50" aria-valuenow="0"><div id="liquidationBuffer" class="meter-fill"></div></div>
+          </section>
+          <section>
+            <div class="section-head"><h2>Risk limits</h2><span class="muted">Enforced by the server</span></div>
+            <div class="risk-meters">
+              <div class="risk-meter"><div class="risk-meter-head"><span>Capital budget</span><strong id="configuredAmount">—</strong></div><div id="capitalMeter" class="meter-track progress" role="progressbar" aria-label="Capital budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+              <div class="risk-meter"><div class="risk-meter-head"><span>Entries today</span><strong id="dailyEntries">—</strong></div><div id="entryMeter" class="meter-track progress" role="progressbar" aria-label="Daily entries used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+              <div class="risk-meter"><div class="risk-meter-head"><span>Leverage, 2× at most</span><strong id="riskLeverage">—</strong></div><div id="leverageMeter" class="meter-track progress" role="progressbar" aria-label="Maximum leverage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
+            </div>
+          </section>
+        </div>
 
-      <aside>
-        <section class="aside-panel">
-          <div class="aside-title"><h2>Trade control</h2><span id="controlMode">Dry run</span></div>
-          <div class="trade-actions">
-            <div class="row"><button id="armBtn" class="btn">Arm session</button><button id="maxArmBtn" class="btn">Arm maximum</button></div>
-            <button id="automationBtn" class="btn">Start auto</button>
-            <button id="openBtn" class="btn accent">Open capped hedge</button>
-            <button id="closeBtn" class="btn dark">Close managed hedge</button>
+        <section class="ruled">
+          <div class="section-head">
+            <h2>Where the profit comes from</h2>
+            <div class="segmented-control" role="group" aria-label="Position profit attribution view">
+              <button class="segmented-button" type="button" data-pnl-view="drivers" aria-pressed="true">Drivers</button>
+              <button class="segmented-button" type="button" data-pnl-view="legs" aria-pressed="false">Trading legs</button>
+            </div>
           </div>
-          <p id="controlCopy" class="risk-copy">Dry-run orders model both legs without sending funds. Live mode requires two configuration gates and a per-session phrase.</p>
-          <div id="errorBox" class="error-box"></div>
+          <div class="pnl-total"><span class="muted">Net after fees</span><strong id="marketNetPnl">₩0</strong></div>
+          <div id="pnlChart" class="pnl-chart" role="group" aria-label="Position profit and loss attribution"></div>
+          <p id="pnlDetail" class="muted">No verified hedge is available for attribution.</p>
         </section>
 
-        <details class="aside-panel settings-panel">
-          <summary class="aside-title"><span class="aside-heading">Strategy settings</span><span>Adjust +</span></summary>
-          <form id="settingsForm">
-            <div class="fields">
-              <div class="field full"><label for="symbol">Asset</label><input id="symbol" name="symbol" value="XRP" maxlength="12"></div>
-              <div class="field"><label for="entry">Entry premium</label><input id="entry" name="entry_kimp_below_pct" type="number" step="0.05"></div>
-              <div class="field"><label for="exit">Exit premium</label><input id="exit" name="exit_kimp_above_pct" type="number" step="0.05"></div>
-              <div class="field"><label for="capitalCap">Maximum capital · KRW</label><input id="capitalCap" name="max_experiment_krw" type="number" min="1" step="1"></div>
-              <div class="field"><label for="amount">Capital budget · KRW</label><input id="amount" name="order_amount_krw" type="number" min="1" step="1"></div>
-              <div class="field"><label for="leverage">Leverage</label><select id="leverage" name="leverage"><option value="1">1×</option><option value="2">2×</option></select></div>
-              <div class="field"><label for="slippage">Slippage · bps</label><input id="slippage" name="max_slippage_bps" type="number" min="0" max="200"></div>
-              <div class="field"><label for="interval">Refresh · sec</label><input id="interval" name="poll_interval_seconds" type="number" min="1" max="60"></div>
-              <div class="check-row"><span>Premium stop-loss</span><input id="stopEnabled" type="checkbox"></div>
-              <div class="field full"><label for="stopLoss">Stop below</label><input id="stopLoss" name="stop_loss_kimp_below_pct" type="number" step="0.05"></div>
-            </div>
-            <div class="form-actions"><button class="btn" type="button" id="refreshBtn">Refresh now</button><button class="btn dark" type="submit">Apply settings</button></div>
-          </form>
-        </details>
-      </aside>
-    </div>
-  </div>
-  <div id="toast" class="toast"></div>
+        <section class="ruled">
+          <div class="section-head"><h2>Balances</h2><span id="accountStatus" class="muted">Waiting for APIs</span></div>
+          <div class="table-wrap">
+            <table class="table balances">
+              <thead><tr><th scope="col">Account</th><th scope="col">Asset</th><th scope="col" class="number">Available</th><th scope="col" class="number">Locked</th><th scope="col" class="number">Free share</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Bithumb</th><td>KRW cash</td><td id="bithumbKrwAvailable" class="number strong">—</td><td id="bithumbKrwLocked" class="number">—</td><td id="bithumbKrwRing" class="number"><span id="bithumbKrwShare">—</span></td></tr>
+                <tr><th scope="row">Bithumb</th><td id="bithumbAssetLabel">Asset</td><td id="bithumbAssetAvailable" class="number strong">—</td><td id="bithumbAssetLocked" class="number">—</td><td id="bithumbAssetRing" class="number"><span id="bithumbAssetShare">—</span></td></tr>
+                <tr><th scope="row">Binance</th><td id="binanceBalanceLabel">USDT collateral</td><td id="binanceUsdtAvailable" class="number strong">—</td><td id="binanceUsdtLocked" class="number">—</td><td id="binanceUsdtRing" class="number"><span id="binanceUsdtShare">—</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted">Binance unrealized P&amp;L <strong id="binancePosition">—</strong></p>
+        </section>
+      </section>
 
-  <script type="module" src="/static/dashboard.mjs?v=trade-log-v3"></script>
+      <section id="tradesView" class="view-panel" role="tabpanel" aria-labelledby="tradesTab" data-view-panel="trades" hidden>
+        <section class="strip first" aria-label="Trading log summary">
+          <div class="figure"><div class="figure-label">Realized trades</div><div id="logTradeCount" class="figure-value">0</div><div id="logTradeCountCaption" class="figure-caption">No completed trades</div></div>
+          <div class="figure"><div class="figure-label">Strategy profit</div><div id="logNetPnl" class="figure-value">₩0</div><div id="logNetCaption" class="figure-caption">Constant-FX balance snapshots only</div></div>
+          <div class="figure"><div class="figure-label">Win rate</div><div id="logWinRate" class="figure-value">—</div><div id="logWinRateCaption" class="figure-caption">No realized outcomes</div></div>
+          <div class="figure"><div class="figure-label">Strategy ROE</div><div id="logReturn" class="figure-value">—</div><div id="logCapitalCaption" class="figure-caption">Time-weighted from deployed capital</div></div>
+        </section>
+        <section>
+          <div class="section-head"><h2>Completed trades</h2><span class="muted">Newest first, up to 100</span></div>
+          <div class="trade-log-list">
+            <div class="trade-log-head" aria-hidden="true"><span>Trade</span><span>Strategy result</span><span>Premium move</span><span>Size</span><span>Details</span></div>
+            <div id="tradeLogRows"><div class="empty-log">Open and close a managed hedge to create the first trading log.</div></div>
+          </div>
+        </section>
+      </section>
+
+      <section id="performanceView" class="view-panel" role="tabpanel" aria-labelledby="performanceTab" data-view-panel="performance" hidden>
+        <p id="performanceDescription" class="lede">Track constant-FX balance profit and ROE without mixing exchange-rate revaluation into strategy results.</p>
+        <section class="strip" aria-label="Overall performance summary">
+          <div class="figure"><div class="figure-label">Strategy profit</div><div id="performanceProfit" class="figure-value">₩0</div><div id="performanceProfitCaption" class="figure-caption">No constant-FX trades yet</div></div>
+          <div class="figure"><div class="figure-label">Overall ROE</div><div id="performanceRoe" class="figure-value">—</div><div id="performanceRoeCaption" class="figure-caption">Time-weighted across deployed trade capital</div></div>
+          <div class="figure"><div class="figure-label">S&amp;P 500 equivalent</div><div id="benchmarkProfit" class="figure-value">—</div><div id="benchmarkReturnCaption" class="figure-caption">Same capital and holding intervals</div></div>
+          <div class="figure"><div class="figure-label">Return difference</div><div id="outperformance" class="figure-value">—</div><div id="outperformanceCaption" class="figure-caption">Strategy ROE minus S&amp;P 500</div></div>
+        </section>
+        <section class="performance-controls" aria-label="Performance chart controls">
+          <div class="field"><label for="performanceGranularity">Group by</label><select id="performanceGranularity"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select></div>
+          <div class="field"><label for="performanceStart">From</label><input id="performanceStart" type="date"></div>
+          <div class="field"><label for="performanceEnd">To</label><input id="performanceEnd" type="date"></div>
+          <p id="performanceRangeCaption" class="muted" aria-live="polite">Charts use all balance-backed trades and reset to zero at the selected start.</p>
+        </section>
+        <div class="columns">
+          <section>
+            <div class="section-head"><h2>Cumulative ROE</h2><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
+            <p id="performanceRoeChartSubtitle" class="muted">Time-weighted return by day</p>
+            <svg id="performanceRoeChart" class="performance-chart" viewBox="0 0 640 300" role="img" aria-label="No performance return data yet"></svg>
+          </section>
+          <section>
+            <div class="section-head"><h2>Cumulative profit</h2><div class="chart-legend"><span><i></i>Strategy</span><span><i class="benchmark"></i>S&amp;P 500</span></div></div>
+            <p id="performanceProfitChartSubtitle" class="muted">Actual KRW profit by day</p>
+            <svg id="performanceProfitChart" class="performance-chart" viewBox="0 0 640 300" role="img" aria-label="No performance profit data yet"></svg>
+          </section>
+        </div>
+        <p id="performanceMethod" class="muted">Actual performance starts with the first trade that has complete before-and-after account snapshots.</p>
+        <section class="ruled">
+          <div class="section-head"><h2>Trades behind each point</h2><span id="performanceCoverage" class="muted">No data</span></div>
+          <div class="table-wrap">
+            <table class="table performance-table">
+              <thead><tr><th scope="col">Closed</th><th scope="col">Symbol</th><th scope="col" id="performanceCapitalHeader">Deployed capital</th><th scope="col">Strategy profit</th><th scope="col">ROE</th><th scope="col">S&amp;P 500 return</th></tr></thead>
+              <tbody id="performanceRows"><tr><td class="empty-log" colspan="6">Complete a live trade with both account snapshots to begin performance tracking.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section id="activityView" class="view-panel" role="tabpanel" aria-labelledby="activityTab" data-view-panel="activity" hidden>
+        <p class="lede">Strategy decisions, setting changes and order events, latest first.</p>
+        <div id="activity" class="activity"></div>
+      </section>
+
+      <section id="settingsView" class="view-panel" role="tabpanel" aria-labelledby="settingsTab" data-view-panel="settings" hidden>
+        <p class="lede">Changes apply to the running bot and are saved to your settings file. Changing the maximum capital disarms the session.</p>
+        <form id="settingsForm" class="settings-form">
+          <fieldset>
+            <legend>When to trade</legend>
+            <div class="field"><label for="symbol">Asset</label><input id="symbol" name="symbol" value="XRP" maxlength="12"></div>
+            <div class="field"><label for="entry">Open at or below, %</label><input id="entry" name="entry_kimp_below_pct" type="number" step="0.05"></div>
+            <div class="field"><label for="exit">Close at or above, %</label><input id="exit" name="exit_kimp_above_pct" type="number" step="0.05"></div>
+            <div class="field"><label for="stopLoss">Stop at or below, %</label><input id="stopLoss" name="stop_loss_kimp_below_pct" type="number" step="0.05"></div>
+            <label class="check"><input id="stopEnabled" type="checkbox">Use the premium stop-loss</label>
+          </fieldset>
+          <fieldset>
+            <legend>How much</legend>
+            <div class="field"><label for="capitalCap">Maximum capital, KRW</label><input id="capitalCap" name="max_experiment_krw" type="number" min="1" step="1"></div>
+            <div class="field"><label for="amount">Capital budget, KRW</label><input id="amount" name="order_amount_krw" type="number" min="1" step="1"></div>
+            <div class="field"><label for="leverage">Leverage</label><select id="leverage" name="leverage"><option value="1">1×</option><option value="2">2×</option></select></div>
+          </fieldset>
+          <fieldset>
+            <legend>Execution</legend>
+            <div class="field"><label for="slippage">Slippage, bps</label><input id="slippage" name="max_slippage_bps" type="number" min="0" max="200"></div>
+            <div class="field"><label for="interval">Refresh every, seconds</label><input id="interval" name="poll_interval_seconds" type="number" min="1" max="60"></div>
+          </fieldset>
+          <button class="btn primary" type="submit">Apply settings</button>
+        </form>
+      </section>
+    </main>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+
+  <script type="module" src="/static/dashboard.mjs?v=console-v3"></script>
 </body>
 </html>

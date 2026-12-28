@@ -40,6 +40,7 @@ from kimp_bot.position_reconciliation import (
     is_usdt_futures_market,
     reconcile_position,
 )
+from kimp_bot.premium_history import HISTORY_WINDOW, PremiumHistoryStore
 from kimp_bot.risk import BinanceLiquidationRisk
 from kimp_bot.state import (
     PositionState,
@@ -117,6 +118,9 @@ class TradingService:
         self.store = store or PositionStore()
         self.trade_log_store = trade_log_store or TradeLogStore(
             self.store.path.with_name("trading_logs.json")
+        )
+        self.premium_history = PremiumHistoryStore(
+            self.store.path.with_name("premium_history.jsonl")
         )
         self.trade_workflow = ManagedTradeWorkflow(
             bithumb=self.bithumb,
@@ -324,6 +328,11 @@ class TradingService:
         with self._lock:
             self._market = snapshot
             self._last_update = snapshot.timestamp.isoformat()
+        try:
+            self.premium_history.record(snapshot)
+            self._clear_error("premium_history")
+        except Exception as exc:
+            self._record_error("premium_history", exc)
 
         accounts_refreshed = True
         pending_notifications: list[str] = []
@@ -1151,6 +1160,15 @@ class TradingService:
                 activity=tuple(dict(item) for item in self._activity),
             )
         return snapshot.to_dict()
+
+    def get_premium_history(self) -> dict[str, Any]:
+        symbol = self.settings.symbol
+        points = self.premium_history.load(symbol, datetime.now(timezone.utc))
+        return {
+            "symbol": symbol,
+            "window_hours": HISTORY_WINDOW.total_seconds() / 3600,
+            "points": [{"time": point.time, "kimp_pct": point.kimp_pct} for point in points],
+        }
 
     def get_trade_logs(self, limit: int = 100) -> list[dict[str, Any]]:
         initial_capital = (

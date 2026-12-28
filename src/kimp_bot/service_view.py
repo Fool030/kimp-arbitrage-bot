@@ -71,6 +71,12 @@ class ServiceStateSnapshot:
                 "max_daily_entries": self.config.risk.max_daily_entries,
                 "arm_phrase": self.arm_phrase,
                 "external_positions_observe_only": True,
+                "liquidation_warning_distance_pct": (
+                    self.config.risk.liquidation_warning_distance_pct
+                ),
+                "liquidation_force_close_distance_pct": (
+                    self.config.risk.liquidation_force_close_distance_pct
+                ),
                 "binance_liquidation": (
                     asdict(self.liquidation_risk) if self.liquidation_risk is not None else None
                 ),
