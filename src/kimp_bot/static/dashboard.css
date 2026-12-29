@@ -67,7 +67,8 @@ button { cursor: pointer; }
 .brand path { stroke: var(--orange); stroke-width: 4; stroke-linecap: round; }
 .brand path + path { stroke: var(--blue); }
 .view-tabs { display: flex; flex-direction: column; gap: 4px; }
-.view-tab { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--soft-ink); font-weight: 500; text-align: left; white-space: nowrap; }
+.view-tab { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--soft-ink); font-weight: 500; text-align: left; white-space: nowrap; }
+.view-tab svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .view-tab:hover { background: var(--panel); }
 .view-tab.active { background: var(--ink); color: var(--page); font-weight: 600; }
 .venues { display: grid; gap: 10px; margin-top: auto; padding: 0 10px; font-size: 14px; }
