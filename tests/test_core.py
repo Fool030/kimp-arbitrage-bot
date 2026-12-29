@@ -1,3 +1,5 @@
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import sys
 import unittest
@@ -12,6 +14,7 @@ from kimp_bot.core import (
     calculate_kimp_pct,
     calculate_pnl,
     decide_action,
+    fx_market_closed,
 )
 
 
@@ -159,6 +162,41 @@ class CoreTests(unittest.TestCase):
         )
         self.assertAlmostEqual(snapshot.kimp_pct, (1_420 / 1_400 - 1) * 100)
         self.assertAlmostEqual(snapshot.usdt_fx_gap_pct, (1_500 / 1_400 - 1) * 100)
+
+    def test_fx_market_is_closed_from_friday_to_sunday_five_pm_new_york(self) -> None:
+        cases = {
+            "winter Friday 16:59": (datetime(2026, 12, 25, 21, 59), False),
+            "winter Friday 17:00": (datetime(2026, 12, 25, 22, 0), True),
+            "winter Sunday 16:59": (datetime(2026, 12, 27, 21, 59), True),
+            "winter Sunday 17:00": (datetime(2026, 12, 27, 22, 0), False),
+            "summer Friday 17:00": (datetime(2026, 7, 24, 21, 0), True),
+            "summer Sunday 17:00": (datetime(2026, 7, 26, 21, 0), False),
+            "Saturday": (datetime(2026, 12, 26, 12, 0), True),
+            "Tuesday": (datetime(2026, 12, 29, 12, 0), False),
+        }
+        for name, (at, closed) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(fx_market_closed(at.replace(tzinfo=timezone.utc)), closed)
+
+    def test_untrusted_fx_rates_explain_why_automatic_trades_are_blocked(self) -> None:
+        tuesday = datetime(2026, 12, 29, 12, 0, tzinfo=timezone.utc)
+        saturday = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+        quote = Quote(bid=1_400, ask=1_400, last=1_400)
+        trusted = replace(
+            MarketSnapshot.now("XRP", quote, quote, quote),
+            timestamp=tuesday,
+            fx_as_of=tuesday - timedelta(minutes=10),
+        )
+        self.assertIsNone(trusted.fx_block_reason)
+        self.assertIn("backup", replace(trusted, fx_is_fallback=True).fx_block_reason)
+        self.assertIn(
+            "out of date",
+            replace(trusted, fx_as_of=tuesday - timedelta(minutes=11)).fx_block_reason,
+        )
+        self.assertIn(
+            "weekend",
+            replace(trusted, timestamp=saturday, fx_as_of=saturday).fx_block_reason,
+        )
 
 
 if __name__ == "__main__":

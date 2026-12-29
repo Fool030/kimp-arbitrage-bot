@@ -15,7 +15,7 @@ KIMP (%) = (Bithumb XRP/KRW ÷ (Binance XRP/USDT × USD/KRW) - 1) × 100
 3. 실제 체결된 현물 수량만큼 Binance에 시장가 숏을 냅니다. 숏이 실패하면 방금 산 현물을 되팝니다.
 4. 청산할 때는 Binance 숏을 먼저 줄이고, 줄어든 수량만큼 Bithumb 현물을 시장가로 매도합니다.
 
-USD/KRW는 Yahoo Finance `KRW=X`를 사용하고, 장애 시 [ExchangeRate-API](https://www.exchangerate-api.com)의 일일 환율로 대체합니다. Bithumb `USDT/KRW`는 괴리 관찰용이며 김프 계산에 쓰지 않습니다.
+USD/KRW는 [Twelve Data](https://twelvedata.com)를 사용하고, 키가 없거나 장애가 나면 Yahoo Finance `KRW=X`, [ExchangeRate-API](https://www.exchangerate-api.com)의 일일 환율 순으로 대체합니다. Bithumb `USDT/KRW`는 괴리 관찰용이며 김프 계산에 쓰지 않습니다.
 
 ## Install
 
@@ -33,6 +33,7 @@ cp config/settings.example.yaml config/settings.yaml
 
 - 모니터링만 한다면 잔고·포지션 읽기 권한이면 충분합니다. 라이브 거래에는 Bithumb 주문과 Binance Futures 주문 권한이 추가로 필요합니다. 출금 권한은 켜지 마세요.
 - Bithumb API 2.0/2.1 키는 기본 설정을 그대로 쓰고, 구형 1.0 키는 `BITHUMB_API_VERSION=1.0`으로 바꿉니다.
+- Twelve Data 환율을 쓰려면 `TWELVE_DATA_API_KEY`를 설정합니다.
 - 텔레그램 알림을 쓰려면 `TELEGRAM_BOT_TOKEN`과 `TELEGRAM_CHAT_ID`를 모두 설정합니다. 한쪽만 설정하면 앱이 시작되지 않습니다.
 
 ## Run
@@ -71,6 +72,7 @@ kimp-bot --once
 - 현물 현금과 선물 초기 증거금의 합계는 `risk.max_experiment_krw`를 넘을 수 없습니다.
 - 레버리지는 1배 또는 2배만 허용합니다.
 - 자동 거래는 기본적으로 꺼져 있고, 최대 자본을 바꾸면 자동 거래와 세션 무장이 해제됩니다.
+- 환율이 일일 환율이나 수동 입력값이거나, 10분보다 오래됐거나, 주말(뉴욕 시간 금요일 17시~일요일 17시)이면 자동 진입·청산·손절을 멈춥니다. 수동 주문과 강제청산은 그대로 동작합니다.
 - 앱이 만들지 않은 포지션은 `Observe only`로 표시하며 주문하지 않습니다.
 - 출금 API는 사용하지 않습니다.
 

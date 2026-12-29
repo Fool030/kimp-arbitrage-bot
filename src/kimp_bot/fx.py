@@ -8,6 +8,7 @@ import time
 import requests
 
 
+TWELVE_DATA_URL = "https://api.twelvedata.com/exchange_rate"
 YAHOO_CHART_URL = "https://query1.finance.yahoo.com/v8/finance/chart/KRW%3DX"
 OPEN_ER_API_URL = "https://open.er-api.com/v6/latest/USD"
 
@@ -56,8 +57,12 @@ class UsdKrwFxClient:
         if self._cached and now < self._cache_deadline:
             return self._cached
 
+        fetchers = [self._fetch_yahoo, self._fetch_open_er_api]
+        if os.getenv("TWELVE_DATA_API_KEY", "").strip():
+            fetchers.insert(0, self._fetch_twelve_data)
+
         errors: list[str] = []
-        for fetcher in (self._fetch_yahoo, self._fetch_open_er_api):
+        for fetcher in fetchers:
             try:
                 result = fetcher()
                 self._cached = result
@@ -67,6 +72,26 @@ class UsdKrwFxClient:
                 errors.append(f"{fetcher.__name__}: {exc}")
 
         raise FxUnavailable("USD/KRW sources unavailable: " + " | ".join(errors))
+
+    def _fetch_twelve_data(self) -> FxRate:
+        api_key = os.getenv("TWELVE_DATA_API_KEY", "").strip()
+        response = self.session.get(
+            TWELVE_DATA_URL,
+            params={"symbol": "USD/KRW"},
+            headers={"Authorization": f"apikey {api_key}"},
+            timeout=5,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if payload.get("status") == "error":
+            raise ValueError(f"Twelve Data returned error {payload.get('code')}")
+        if payload["symbol"] != "USD/KRW":
+            raise ValueError("Twelve Data response is not USD/KRW")
+        return FxRate(
+            rate=float(payload["rate"]),
+            source="Twelve Data USD/KRW",
+            as_of=datetime.fromtimestamp(int(payload["timestamp"]), tz=timezone.utc),
+        )
 
     def _fetch_yahoo(self) -> FxRate:
         response = self.session.get(

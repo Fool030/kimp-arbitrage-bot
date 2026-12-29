@@ -576,6 +576,9 @@ class TradingService:
             has_open_position=has_position,
             thresholds=self._thresholds(),
         )
+        fx_block_reason = snapshot.fx_block_reason
+        if fx_block_reason is None or not self._automation_enabled:
+            self._clear_error("fx_guard")
         if not allow_orders:
             return None, notifications
         if (
@@ -587,6 +590,13 @@ class TradingService:
         if self.config.trading.live_trading and not self._session_armed:
             return None, notifications
         if self._position.source == "external":
+            return None, notifications
+        if fx_block_reason is not None:
+            notification = self._record_error_locked(
+                "fx_guard", f"Automatic trades paused: {fx_block_reason}"
+            )
+            if notification is not None:
+                notifications.append(notification)
             return None, notifications
         if self._last_action is Action.OPEN:
             if self._roll_daily_counter() >= self.config.risk.max_daily_entries:
@@ -1342,6 +1352,7 @@ class TradingService:
             "BINANCE_API_SECRET",
             "TELEGRAM_BOT_TOKEN",
             "TELEGRAM_CHAT_ID",
+            "TWELVE_DATA_API_KEY",
         ):
             secret = os.getenv(variable)
             if secret:

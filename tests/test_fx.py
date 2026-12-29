@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -28,9 +29,11 @@ class FakeSession:
     def __init__(self, responses: list[FakeResponse]) -> None:
         self.responses = responses
         self.calls: list[str] = []
+        self.kwargs: list[dict] = []
 
     def get(self, url: str, **kwargs) -> FakeResponse:
         self.calls.append(url)
+        self.kwargs.append(kwargs)
         return self.responses.pop(0)
 
 
@@ -51,6 +54,40 @@ def yahoo_payload(rate: float) -> dict:
 
 
 class FxTests(unittest.TestCase):
+    def setUp(self) -> None:
+        environment = patch.dict(os.environ, {"TWELVE_DATA_API_KEY": ""})
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def test_twelve_data_is_primary_when_its_key_is_set(self) -> None:
+        payload = {"symbol": "USD/KRW", "rate": 1340.12, "timestamp": 1_798_500_000}
+        session = FakeSession([FakeResponse(payload)])
+        with patch.dict(os.environ, {"TWELVE_DATA_API_KEY": "test-key"}):
+            rate = UsdKrwFxClient(session=session).fetch_usd_krw()
+        self.assertEqual(rate.rate, 1340.12)
+        self.assertEqual(rate.source, "Twelve Data USD/KRW")
+        self.assertEqual(rate.as_of, datetime.fromtimestamp(1_798_500_000, tz=timezone.utc))
+        self.assertFalse(rate.is_fallback)
+        self.assertEqual(session.kwargs[0]["headers"]["Authorization"], "apikey test-key")
+        self.assertNotIn("test-key", session.calls[0] + str(session.kwargs[0]["params"]))
+
+    def test_yahoo_is_used_when_twelve_data_fails(self) -> None:
+        failures = {
+            "http error": FakeResponse({}, error=True),
+            "error payload": FakeResponse({"status": "error", "code": 429}),
+            "wrong pair": FakeResponse({"symbol": "USD/JPY", "rate": 1340, "timestamp": 1}),
+            "missing rate": FakeResponse({"symbol": "USD/KRW", "timestamp": 1}),
+        }
+        for name, failure in failures.items():
+            with (
+                self.subTest(name),
+                patch.dict(os.environ, {"TWELVE_DATA_API_KEY": "test-key"}),
+            ):
+                session = FakeSession([failure, FakeResponse(yahoo_payload(1341.0))])
+                rate = UsdKrwFxClient(session=session).fetch_usd_krw()
+                self.assertEqual(rate.source, "Yahoo Finance USD/KRW")
+                self.assertFalse(rate.is_fallback)
+
     def test_yahoo_usd_krw_is_primary_and_cached(self) -> None:
         session = FakeSession([FakeResponse(yahoo_payload(1487.46))])
         client = UsdKrwFxClient(session=session, cache_seconds=60)

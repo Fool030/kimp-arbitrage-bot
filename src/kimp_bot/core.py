@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from enum import Enum
+from zoneinfo import ZoneInfo
+
+
+MAX_FX_AGE = timedelta(minutes=10)
+FX_MARKET_TIMEZONE = ZoneInfo("America/New_York")
 
 
 class Action(str, Enum):
@@ -78,6 +83,17 @@ class MarketSnapshot:
             return None
         return ((self.usdt_krw.last / self.usd_krw.last) - 1) * 100
 
+    @property
+    def fx_block_reason(self) -> str | None:
+        """Explain why this FX rate must not drive automatic trades, if it must not."""
+        if self.fx_is_fallback:
+            return "USD/KRW is a backup rate"
+        if fx_market_closed(self.timestamp):
+            return "the FX market is closed for the weekend"
+        if self.timestamp - self.fx_as_of > MAX_FX_AGE:
+            return "USD/KRW is out of date"
+        return None
+
 
 @dataclass(frozen=True)
 class StrategyThresholds:
@@ -97,6 +113,14 @@ class PnlBreakdown:
     gross_pnl_krw: float
     estimated_fees_krw: float
     net_pnl_krw: float
+
+
+def fx_market_closed(at: datetime) -> bool:
+    """Spot FX trades from Sunday 17:00 to Friday 17:00 New York time."""
+
+    local = at.astimezone(FX_MARKET_TIMEZONE)
+    weekday = local.weekday()
+    return weekday == 5 or (weekday == 4 and local.hour >= 17) or (weekday == 6 and local.hour < 17)
 
 
 def calculate_kimp_pct(

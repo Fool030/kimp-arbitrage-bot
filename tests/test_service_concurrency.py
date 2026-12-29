@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from kimp_bot.config import default_config
 from kimp_bot.execution import CloseExecution, ExecutionError, OpenExecution
@@ -205,6 +206,12 @@ def automatic_open_service(
 
 
 class ServiceConcurrencyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # Automatic trades pause on weekends, so keep these tests independent of the day.
+        weekday = patch("kimp_bot.core.fx_market_closed", return_value=False)
+        weekday.start()
+        self.addCleanup(weekday.stop)
+
     def test_account_fetch_does_not_block_state(self) -> None:
         bithumb = BlockingAccountBithumb()
         with tempfile.TemporaryDirectory() as temporary:
