@@ -127,7 +127,7 @@ Trade ROE    = Strategy P&L ÷ (현물 투입금 + 선물 초기 증거금)
 - 전체 수익률은 거래별 ROE를 복리로 연결합니다. 테스트 모드에서는 테스트 모드로 청산한 거래만 집계해 누적 손익을 초기 자본으로 나눕니다.
 - 같은 자본을 같은 기간 S&P 500에 투자한 결과와 비교합니다. 환율, 배당, 거래비용은 반영하지 않습니다.
 - 시뮬레이션 거래는 수익률에서 제외됩니다.
-- 거래 내역은 `data/trading_logs.json`, 관리 중인 포지션은 `data/managed_position.json`, 최근 24시간 김프 기록은 `data/premium_history.jsonl`에 저장됩니다. `data/`는 Git에 포함되지 않습니다.
+- 거래 내역은 `data/trading_logs.json`, 관리 중인 포지션은 `data/managed_position.json`, 1분 간격의 김프와 계산에 쓴 가격·환율 기록은 `data/premium_history.jsonl`에 저장됩니다. 김프 기록은 자동으로 지우지 않으며 대시보드는 최근 24시간만 표시합니다. `data/`는 Git에 포함되지 않습니다.
 
 ## Telegram notifications
 
@@ -151,7 +151,7 @@ src/kimp_bot/
   execution.py            두 거래소 주문 실행과 실패 시 복구
   exchanges.py            Bithumb·Binance 클라이언트
   performance.py          ROE와 S&P 500 비교
-  premium_history.py      24시간 김프 기록 저장
+  premium_history.py      김프·가격·환율 기록 저장
   static/                 대시보드 프런트엔드
 tests/                    Python·JavaScript 테스트
 ```

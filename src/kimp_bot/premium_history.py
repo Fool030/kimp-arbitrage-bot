@@ -3,16 +3,13 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 import json
-import os
 from pathlib import Path
-import tempfile
 import threading
 
 from kimp_bot.core import MarketSnapshot
 
 
 HISTORY_WINDOW = timedelta(hours=24)
-COMPACT_AFTER_APPENDS = 1_440
 
 
 @dataclass(frozen=True)
@@ -20,6 +17,13 @@ class PremiumPoint:
     time: str
     symbol: str
     kimp_pct: float
+    # None in records written before these inputs were saved.
+    bithumb_krw: float | None = None
+    binance_usdt: float | None = None
+    usd_krw: float | None = None
+    usdt_krw: float | None = None
+    fx_source: str | None = None
+    fx_as_of: str | None = None
 
     @property
     def at(self) -> datetime:
@@ -27,17 +31,16 @@ class PremiumPoint:
 
 
 class PremiumHistoryStore:
-    """Keep one premium reading per minute for the last 24 hours, across restarts."""
+    """Save one premium reading per minute for good and serve the last 24 hours."""
 
     def __init__(self, path: str | Path = "data/premium_history.jsonl") -> None:
         self.path = Path(path)
         self._lock = threading.Lock()
         self._points: list[PremiumPoint] | None = None
-        self._appends = 0
 
     def record(self, snapshot: MarketSnapshot) -> None:
         with self._lock:
-            points = self._loaded()
+            points = self._recent(snapshot.timestamp)
             latest = next(
                 (point for point in reversed(points) if point.symbol == snapshot.symbol), None
             )
@@ -47,42 +50,38 @@ class PremiumHistoryStore:
                 time=snapshot.timestamp.isoformat(),
                 symbol=snapshot.symbol,
                 kimp_pct=round(snapshot.kimp_pct, 4),
+                bithumb_krw=snapshot.bithumb.last,
+                binance_usdt=snapshot.binance.last,
+                usd_krw=snapshot.usd_krw.last,
+                usdt_krw=snapshot.usdt_krw.last if snapshot.usdt_krw else None,
+                fx_source=snapshot.fx_source,
+                fx_as_of=snapshot.fx_as_of.isoformat(),
             )
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as history:
                 history.write(json.dumps(asdict(point)) + "\n")
             points.append(point)
-            self._appends += 1
-            if self._appends >= COMPACT_AFTER_APPENDS:
-                self._compact(snapshot.timestamp - HISTORY_WINDOW)
 
     def load(self, symbol: str, now: datetime) -> list[PremiumPoint]:
-        cutoff = now - HISTORY_WINDOW
         with self._lock:
-            return [
-                point for point in self._loaded() if point.symbol == symbol and point.at >= cutoff
-            ]
+            return [point for point in self._recent(now) if point.symbol == symbol]
 
-    def _loaded(self) -> list[PremiumPoint]:
-        if self._points is None:
-            lines = self.path.read_text(encoding="utf-8").splitlines() if self.path.exists() else []
-            self._points = [point for line in lines if (point := _parse(line)) is not None]
-            self._appends = len(self._points)
+    def _recent(self, now: datetime) -> list[PremiumPoint]:
+        """Hold only the last 24 hours in memory; the file keeps every reading."""
+
+        cutoff = now - HISTORY_WINDOW
+        if self._points is not None:
+            self._points = [point for point in self._points if point.at >= cutoff]
+        elif self.path.exists():
+            with self.path.open(encoding="utf-8") as history:
+                self._points = [
+                    point
+                    for line in history
+                    if (point := _parse(line)) is not None and point.at >= cutoff
+                ]
+        else:
+            self._points = []
         return self._points
-
-    def _compact(self, cutoff: datetime) -> None:
-        self._points = [point for point in self._loaded() if point.at >= cutoff]
-        fd, temporary_name = tempfile.mkstemp(
-            dir=self.path.parent, prefix="premium-history-", text=True
-        )
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as temporary:
-                temporary.writelines(json.dumps(asdict(point)) + "\n" for point in self._points)
-            os.replace(temporary_name, self.path)
-        finally:
-            if os.path.exists(temporary_name):
-                os.unlink(temporary_name)
-        self._appends = 0
 
 
 def _minute(value: datetime) -> int:

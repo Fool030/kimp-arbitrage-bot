@@ -1,10 +1,10 @@
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import json
 from unittest.mock import Mock
 
 import pytest
 
-from kimp_bot import premium_history
 from kimp_bot.config import default_config
 from kimp_bot.core import MarketSnapshot, Quote
 from kimp_bot.premium_history import PremiumHistoryStore
@@ -61,16 +61,39 @@ def test_points_older_than_a_day_are_not_returned(tmp_path) -> None:
     assert len(store.load("XRP", NOW)) == 1
 
 
-def test_file_is_compacted_so_it_cannot_grow_forever(tmp_path, monkeypatch) -> None:
-    monkeypatch.setattr(premium_history, "COMPACT_AFTER_APPENDS", 3)
+def test_older_points_stay_in_the_file(tmp_path) -> None:
     path = tmp_path / "premium_history.jsonl"
+    PremiumHistoryStore(path).record(snapshot(NOW - timedelta(hours=30)))
     store = PremiumHistoryStore(path)
-    store.record(snapshot(NOW - timedelta(hours=30)))
-    store.record(snapshot(NOW - timedelta(hours=29)))
     store.record(snapshot(NOW))
 
-    assert len(path.read_text().splitlines()) == 1
-    assert [item.name for item in tmp_path.iterdir()] == ["premium_history.jsonl"]
+    assert len(store.load("XRP", NOW)) == 1
+    assert len(path.read_text().splitlines()) == 2
+
+
+def test_the_inputs_behind_the_premium_are_saved(tmp_path) -> None:
+    path = tmp_path / "premium_history.jsonl"
+    market = replace(
+        snapshot(NOW),
+        binance=Quote(bid=0.9, ask=1.1, last=1.0),
+        bithumb=Quote(bid=1009.0, ask=1011.0, last=1010.0),
+        usdt_krw=Quote(bid=1005.0, ask=1005.0, last=1005.0),
+        fx_as_of=NOW - timedelta(minutes=2),
+    )
+
+    PremiumHistoryStore(path).record(market)
+
+    assert json.loads(path.read_text()) == {
+        "time": NOW.isoformat(),
+        "symbol": "XRP",
+        "kimp_pct": 1.0,
+        "bithumb_krw": 1010.0,
+        "binance_usdt": 1.0,
+        "usd_krw": 1000.0,
+        "usdt_krw": 1005.0,
+        "fx_source": "Test",
+        "fx_as_of": (NOW - timedelta(minutes=2)).isoformat(),
+    }
 
 
 @pytest.mark.parametrize("damage", ['{"time": "2026-12-2', "[]", '{"time": "bad"}', "null"])
