@@ -6,6 +6,9 @@ from kimp_bot.core import MarketSnapshot
 from kimp_bot.exchanges import BinanceFuturesClient, FuturesAccount, SpotAccount
 from kimp_bot.state import PositionState
 
+# Bithumb rejects KRW-market orders below this, so a smaller leftover cannot be sold.
+MIN_SPOT_ORDER_KRW = 5_000
+
 
 @dataclass(frozen=True)
 class ExternalPositionNotice:
@@ -63,6 +66,8 @@ def reconcile_position(
         if (valid_short_market and short_position is not None and short_position.side == "short")
         else 0.0
     )
+    if short_size <= 0 and spot_size * snapshot.bithumb.bid < MIN_SPOT_ORDER_KRW:
+        spot_size = 0.0
     matched_size = min(spot_size, short_size)
     detected_size = matched_size or max(spot_size, short_size)
     if detected_size <= 0:

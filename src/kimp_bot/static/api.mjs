@@ -18,6 +18,7 @@ export function createDashboardApi(fetchImpl = globalThis.fetch) {
 
   return {
     getState: () => request('/api/state'),
+    getPremiumHistory: () => request('/api/premium/history'),
     getTradeLogs: (limit = 100) => request(`/api/trades/logs?limit=${limit}`),
     getPerformance: (limit = 500) => request(`/api/performance?limit=${limit}`),
     refresh: () => request('/api/refresh', {method: 'POST'}),

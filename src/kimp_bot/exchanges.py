@@ -78,17 +78,6 @@ def _optional_number(value: object) -> float | None:
         return None
 
 
-def _quote_from_ticker(ticker: dict[str, Any]) -> Quote:
-    last = _number(ticker.get("last"))
-    bid = _number(ticker.get("bid"), last)
-    ask = _number(ticker.get("ask"), last)
-    if not bid:
-        bid = last
-    if not ask:
-        ask = last
-    return Quote(bid=bid, ask=ask, last=last)
-
-
 def _find_average_buy_price(info: object, symbol: str) -> float | None:
     wanted = {
         f"{symbol.lower()}_avg_buy_price",
@@ -125,6 +114,19 @@ def _retry_read(operation: Callable[[], ReadResult]) -> ReadResult:
     raise AssertionError("unreachable")
 
 
+def _fetch_quote(exchange: Any, market: str) -> Quote:
+    # Neither exchange's ticker carries bid/ask, so they come from the order book.
+    book = _retry_read(lambda: exchange.fetch_order_book(market, limit=5))
+    if not book["bids"] or not book["asks"]:
+        raise ValueError(f"{market} order book is missing bids or asks")
+    ticker = _retry_read(lambda: exchange.fetch_ticker(market))
+    return Quote(
+        bid=_number(book["bids"][0][0]),
+        ask=_number(book["asks"][0][0]),
+        last=_number(ticker.get("last")),
+    )
+
+
 class BithumbSpotClient:
     def __init__(self) -> None:
         api_key = os.getenv("BITHUMB_API_KEY", "")
@@ -149,12 +151,13 @@ class BithumbSpotClient:
         return f"{symbol.upper()}/KRW"
 
     def fetch_quote(self, symbol: str) -> Quote:
-        ticker = _retry_read(lambda: self.exchange.fetch_ticker(self.market_symbol(symbol)))
-        return _quote_from_ticker(ticker)
+        return _fetch_quote(self.exchange, self.market_symbol(symbol))
 
     def fetch_usdt_krw_quote(self) -> Quote:
+        # Only the last price is used (USDT/FX gap), so skip the order book request.
         ticker = _retry_read(lambda: self.exchange.fetch_ticker("USDT/KRW"))
-        return _quote_from_ticker(ticker)
+        last = _number(ticker.get("last"))
+        return Quote(bid=last, ask=last, last=last)
 
     def fetch_account(self, symbol: str) -> SpotAccount:
         return _retry_read(lambda: self._fetch_account_once(symbol))
@@ -376,8 +379,7 @@ class BinanceFuturesClient:
         return f"{symbol.upper()}/USDT:USDT"
 
     def fetch_quote(self, symbol: str) -> Quote:
-        ticker = _retry_read(lambda: self.exchange.fetch_ticker(self.market_symbol(symbol)))
-        return _quote_from_ticker(ticker)
+        return _fetch_quote(self.exchange, self.market_symbol(symbol))
 
     def fetch_account(self, symbol: str) -> FuturesAccount:
         return _retry_read(lambda: self._fetch_account_once(symbol))

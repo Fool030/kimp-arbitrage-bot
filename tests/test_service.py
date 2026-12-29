@@ -5,7 +5,7 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timezone
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -70,12 +70,14 @@ class AccountBinance:
 class AccountFx:
     def __init__(self, rate: float = 1400.0) -> None:
         self.rate = rate
+        self.is_fallback = False
 
     def fetch_usd_krw(self) -> FxRate:
         return FxRate(
             rate=self.rate,
             source="Test USD/KRW",
             as_of=datetime.now(timezone.utc),
+            is_fallback=self.is_fallback,
         )
 
 
@@ -339,6 +341,12 @@ def simulated_managed_service(
 
 
 class ServiceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # Automatic trades pause on weekends, so keep these tests independent of the day.
+        weekday = patch("kimp_bot.core.fx_market_closed", return_value=False)
+        weekday.start()
+        self.addCleanup(weekday.stop)
+
     def test_poll_once_compatibility_adapter_delegates_with_a_warning(self) -> None:
         service = TradingService.__new__(TradingService)
         run_result = object()
@@ -454,6 +462,58 @@ class ServiceTests(unittest.TestCase):
         self.assertFalse(state["position"]["is_open"])
         self.assertEqual(logs[0]["close_reason"], "stop_loss")
 
+    def test_backup_fx_rate_pauses_automatic_entry_until_a_live_rate_returns(self) -> None:
+        config = default_config()
+        config = replace(
+            config,
+            trading=replace(config.trading, auto_trade=True, entry_kimp_below_pct=1.0),
+        )
+        fx = AccountFx()
+        fx.is_fallback = True
+        notifier = RecordingNotifier()
+        with tempfile.TemporaryDirectory() as temporary:
+            service = TradingService(
+                config,
+                bithumb=AccountBithumb(),
+                binance=AccountBinance(),
+                fx=fx,
+                store=PositionStore(Path(temporary) / "position.json"),
+                private_api_enabled=False,
+                notifier=notifier,
+            )
+
+            service.run_cycle()
+            service.run_cycle()
+            paused = service.get_state()
+            self.assertFalse(paused["position"]["is_open"])
+            self.assertIn("backup", paused["status"]["errors"]["fx_guard"])
+            self.assertEqual(sum("fx_guard" in message for message in notifier.messages), 1)
+
+            fx.is_fallback = False
+            service.run_cycle()
+            resumed = service.get_state()
+            self.assertTrue(resumed["position"]["is_open"])
+            self.assertNotIn("fx_guard", resumed["status"]["errors"])
+
+    def test_backup_fx_rate_pauses_automatic_exits_but_not_manual_close(self) -> None:
+        for thresholds in (
+            {"exit_kimp_above_pct": 0.1, "entry_kimp_below_pct": 0.0},
+            {"stop_loss_kimp_below_pct": 0.9, "entry_kimp_below_pct": 1.0},
+        ):
+            with self.subTest(thresholds), tempfile.TemporaryDirectory() as temporary:
+                service = simulated_managed_service(Path(temporary) / "position.json")
+                service.settings = replace(service.settings, **thresholds)
+                service.fx.is_fallback = True
+                service.set_automation(True)
+
+                service.run_cycle()
+                state = service.get_state()
+                self.assertIn(state["status"]["last_action"], {"close", "stop_loss"})
+                self.assertTrue(state["position"]["is_open"])
+
+                service.close_managed_position()
+                self.assertFalse(service.get_state()["position"]["is_open"])
+
     def test_refresh_replaces_a_stale_strategy_signal(self) -> None:
         config = default_config()
         config = replace(
@@ -568,6 +628,8 @@ class ServiceTests(unittest.TestCase):
                 notifier=notifier,
             )
             service.executor = LiveCloseExecutor()
+            # The FX guard must never hold back an emergency close.
+            service.fx.is_fallback = True
             self.assertFalse(service.get_state()["status"]["session_armed"])
 
             service.refresh_once()

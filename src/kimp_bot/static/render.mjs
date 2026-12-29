@@ -1,8 +1,10 @@
+import {clamp, compact, fmt, krw, pct, pctPoint, premium} from './format.mjs?v=console-v3';
+import {createOverviewRenderer, unpairedText} from './overview.mjs?v=console-v3';
 import {
   buildPerformanceChartSeries,
   chartExtent,
   localDateKey,
-} from './performance-model.mjs?v=trade-log-v3';
+} from './performance-model.mjs?v=console-v3';
 
 export function createDashboardRenderer(
   documentRef = globalThis.document,
@@ -12,14 +14,9 @@ export function createDashboardRenderer(
   let performanceReport = null;
   let pnlView = 'drivers';
   let selectedPnlKey = null;
+  let shownErrors = null;
+  const overview = createOverviewRenderer(documentRef);
   const $ = id => documentRef.getElementById(id);
-  const fmt = (value, digits = 2) => value == null || Number.isNaN(Number(value)) ? '—' : Number(value).toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits});
-  const compact = (value, digits = 6) => value == null || Number.isNaN(Number(value)) ? '—' : Number(value).toLocaleString('en-US', {minimumFractionDigits: 0, maximumFractionDigits: digits});
-  const krw = value => value == null ? '—' : `${Number(value) < 0 ? '−' : ''}₩${Math.abs(Number(value)).toLocaleString('en-US', {maximumFractionDigits: 0})}`;
-  const usdt = value => value == null ? '—' : `${fmt(value, 3)} USDT`;
-  const pct = value => value == null ? '—' : `${Number(value) >= 0 ? '+' : ''}${fmt(value, 3)}%`;
-  const pctPoint = value => value == null || Number.isNaN(Number(value)) ? '—' : `${Number(value) >= 0 ? '+' : ''}${fmt(value, 3)}%p`;
-  const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
   const set = (id, value) => { $(id).textContent = value; };
   const tone = (id, value) => {
     const el = $(id); el.classList.remove('positive', 'negative');
@@ -36,6 +33,7 @@ export function createDashboardRenderer(
       tab.classList.toggle('active', active);
       tab.setAttribute('aria-selected', String(active));
       tab.tabIndex = active ? 0 : -1;
+      if (active) set('viewTitle', tab.textContent);
       if (active && moveFocus) tab.focus();
     });
     viewPanels.forEach(panel => {
@@ -104,12 +102,12 @@ export function createDashboardRenderer(
       set('positionRiskStatus', external ? 'Observe only' : 'Managed');
       set('hedgeStateBadge', aligned ? 'Verified' : position.hedge_verified ? 'Imbalanced' : 'Mismatch');
       $('hedgeStateBadge').className = `position-badge ${aligned ? '' : 'external'}`;
-      set('hedgeVerdict', aligned ? `${fmt(ratio, 1)}% hedged` : 'Exposure mismatch');
+      set('hedgeVerdict', aligned ? `${fmt(ratio, 1)}% hedged` : unpairedText(position) || 'Exposure mismatch');
     }
     const liquidation = futures && futures.position ? Number(futures.position.liquidation_price_usdt || 0) : 0;
     const current = market ? Number(market.binance.last || 0) : 0;
     const headroom = liquidation > 0 && current > 0 ? Math.max((liquidation / current - 1) * 100, 0) : 0;
-    if (liquidation > 0) set('liquidationPrice', `${fmt(liquidation, 4)} USDT · ${fmt(headroom, 1)}% away`);
+    if (liquidation > 0) set('liquidationPrice', `$${fmt(liquidation, 4)}, ${fmt(headroom, 1)}% away`);
     else set('liquidationPrice', 'Not available');
     $('liquidationBuffer').style.width = `${clamp(headroom / 50 * 100, 0, 100)}%`;
     const buffer = $('liquidationBuffer').parentElement; buffer.setAttribute('aria-valuenow', clamp(headroom, 0, 50).toFixed(1));
@@ -122,7 +120,6 @@ export function createDashboardRenderer(
     const entryProgress = next.risk.max_daily_entries ? Number(next.risk.daily_entries) / Number(next.risk.max_daily_entries) * 100 : 0;
     const leverageProgress = Number(next.settings.leverage) / 2 * 100;
     set('configuredAmount', krw(maximumNotional == null ? next.settings.order_amount_krw : maximumNotional)); set('dailyEntries', `${next.risk.daily_entries} / ${next.risk.max_daily_entries}`); set('riskLeverage', `${fmt(next.settings.leverage, 0)}×`);
-    set('capitalCapLabel', maximumNotional == null ? `Capital cap · ${krw(capitalLimit)}` : `Hedge max · ${krw(maximumNotional)}`);
     setMeter('capitalMeter', capitalProgress); setMeter('entryMeter', entryProgress); setMeter('leverageMeter', leverageProgress);
   }
 
@@ -154,61 +151,43 @@ export function createDashboardRenderer(
     set('binancePosition', binance ? `${fmt(binance.position.unrealized_pnl_usdt, 3)} ${binance.position.quote_currency}` : '—');
   }
 
+  function venueStatus(status, account, marketError) {
+    if (marketError) return 'No prices';
+    if (!status.connected) return 'Connecting';
+    if (account) return 'Connected';
+    return status.private_api_enabled ? 'Account error' : 'Prices only';
+  }
+
+  function renderErrors(errors) {
+    const entries = Object.entries(errors); const root = $('errorBox');
+    const key = JSON.stringify(entries);
+    if (key !== shownErrors) {
+      shownErrors = key;
+      root.replaceChildren(...entries.map(([source, message]) => {
+        const row = documentRef.createElement('div'); const label = documentRef.createElement('strong'); const text = documentRef.createElement('span');
+        const name = source.replaceAll('_', ' ').replace(/^fx\b/, 'FX');
+        label.textContent = `${name[0].toUpperCase()}${name.slice(1)}: `; text.textContent = message;
+        row.append(label, text); return row;
+      }));
+    }
+    root.hidden = !entries.length;
+  }
+
   function render(next) {
-    const status = next.status;
-    const market = next.market;
-    const settings = next.settings;
-    const position = next.position;
-    const pnl = next.pnl;
-    $('connectionDot').className = `dot ${status.connected ? 'good' : 'bad'}`;
-    set('connectionText', status.connected ? (status.accounts_connected ? 'Markets & accounts' : (status.private_api_enabled ? 'Markets · partial account' : 'Public markets only')) : 'Disconnected');
-    set('heroSymbol', settings.symbol);
-    set('entryTarget', pct(settings.entry_kimp_below_pct));
-    set('exitTarget', pct(settings.exit_kimp_above_pct));
-    set('signalName', status.last_action.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase()));
-    set('modeTag', status.live_mode ? (status.session_armed ? (status.maximum_cap_armed ? 'Live · Max armed' : 'Live · Armed') : 'Live · Disarmed') : 'Dry run');
-    set('controlMode', status.live_mode ? 'Live capital' : 'Simulation');
+    const {market, position, settings, status} = next; const errors = status.errors || {};
+    set('modeTag', !status.live_mode ? 'Simulation' : status.maximum_cap_armed ? 'Live, max armed' : status.session_armed ? 'Live, armed' : 'Live, not armed');
+    $('modeDot').className = `dot ${status.live_mode && status.session_armed ? 'armed' : ''}`;
+    set('updatedAt', market ? new Date(market.timestamp).toLocaleTimeString('en-US', {hour12: false}) : '—');
+    set('bithumbStatus', venueStatus(status, next.balances.bithumb, errors.bithumb_market));
+    set('binanceStatus', venueStatus(status, next.balances.binance, errors.binance_market));
+    set('usdKrwRate', market ? `${fmt(market.usd_krw.last)}${market.fx_is_fallback ? ', backup' : ''}` : '—');
 
-    if (market) {
-      set('premiumValue', `${fmt(market.kimp_pct, 3)}%`);
-      set('entryPremium', pct(market.entry_kimp_pct));
-      set('exitPremium', pct(market.exit_kimp_pct));
-      set('updatedAt', new Date(market.timestamp).toLocaleTimeString());
-    } else {
-      set('premiumValue', '—%'); set('entryPremium', '—'); set('exitPremium', '—'); set('updatedAt', '—');
-    }
-
-    set('hedgeRatio', position.is_open ? `${fmt(position.hedge_ratio * 100, 1)}%` : '—');
-    set('hedgeCaption', position.is_open ? `${fmt(position.spot_size, 4)} spot / ${fmt(position.short_size, 4)} short` : 'Spot vs futures short');
-    if (position.is_open) {
-      const external = position.source === 'external';
-      set('positionMode', external ? (position.hedge_verified ? 'Observe only' : 'Partial account sync') : position.source);
-      set('positionName', `${settings.symbol} Hedge`);
-      set('positionBadge', external ? (position.hedge_verified ? 'External' : 'Unverified') : 'Managed');
-      $('positionBadge').className = `position-badge ${external ? 'external' : ''}`;
-      set('positionEntry', `${pct(position.entry_kimp_pct)}${position.entry_estimated ? ' · estimated' : ''}`);
-    } else {
-      set('positionMode', 'No position'); set('positionName', 'Flat'); set('positionBadge', 'Ready');
-      $('positionBadge').className = 'position-badge';
-      set('positionEntry', '—');
-    }
-
-    const net = pnl ? pnl.net_pnl_krw : 0; set('netPnl', krw(net)); tone('netPnl', net);
+    overview.renderSnapshot(next);
+    set('positionEntry', position.is_open && !unpairedText(position) ? `${premium(position.entry_kimp_pct)}${position.entry_estimated ? ', estimated' : ''}` : '—');
     renderPnlChart(next);
     renderPositionVisual(next); renderRiskMeters(next); renderLiquidity(next);
 
-    $('openBtn').disabled = status.trade_in_progress || position.is_open || (status.live_mode && !status.session_armed);
-    $('closeBtn').disabled = status.trade_in_progress || !position.is_open || !position.managed || (status.live_mode && !status.session_armed);
-    $('automationBtn').disabled = status.trade_in_progress || (status.live_mode && !status.session_armed);
-    set('automationBtn', status.automation_enabled ? 'Pause auto' : 'Start auto');
-    set('armBtn', status.live_mode ? (status.session_armed ? 'Disarm session' : 'Arm session') : 'Live disabled');
-    $('armBtn').disabled = !status.live_mode;
-    set('maxArmBtn', status.maximum_cap_armed ? 'Maximum armed' : (status.session_armed ? 'Disarm for max' : 'Arm maximum'));
-    $('maxArmBtn').disabled = !status.live_mode || status.session_armed || status.trade_in_progress || position.is_open || !status.accounts_connected || !market;
-    set('controlCopy', position.source === 'external' ? 'An existing account hedge was detected. It is intentionally observe-only and cannot be closed or increased by this app.' : 'Arm maximum matches the hedge notional to the smaller of Bithumb cash and FX-converted, leveraged Binance capacity.');
-
-    const errors = Object.values(status.errors || {});
-    set('errorBox', errors.join(' · ')); $('errorBox').classList.toggle('show', errors.length > 0);
+    renderErrors(errors);
     renderActivity(next.activity || []);
     if (!formInitialized) { populateForm(settings, next.risk); formInitialized = true; }
   }
@@ -233,6 +212,7 @@ export function createDashboardRenderer(
   }
 
   function renderTradeLogs(items) {
+    overview.renderRecentTrades(items);
     const actualItems = items.filter(item => item.pnl_source === 'constant_fx_balance' && item.actual_pnl_krw != null && item.roe_pct != null);
     const totalNet = actualItems.reduce((sum, item) => sum + Number(item.actual_pnl_krw), 0);
     const wins = actualItems.filter(item => Number(item.actual_pnl_krw) > 0).length;
@@ -449,13 +429,13 @@ export function createDashboardRenderer(
   function renderLineChart(id, points, primaryKey, benchmarkKey, valueFormatter, axisFormatter, label, emptyMessage = 'No balance-backed trades in the selected range.') {
     const root = $(id); root.replaceChildren();
     if (points.length < 2) {
-      root.append(svgNode('text', {x: 320, y: 142, 'text-anchor': 'middle', fill: '#6f7771', 'font-size': 12}, emptyMessage));
+      root.append(svgNode('text', {x: 320, y: 142, 'text-anchor': 'middle', fill: 'var(--muted)', 'font-size': 15}, emptyMessage));
       root.setAttribute('aria-label', `No ${label} data yet`);
       return;
     }
-    const width = Math.max(Math.round(root.getBoundingClientRect().width), 360); const height = 285;
+    const width = Math.max(Math.round(root.getBoundingClientRect().width), 360); const height = 300;
     root.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    const margin = {top: 12, right: 18, bottom: 48, left: 68};
+    const margin = {top: 12, right: 18, bottom: 54, left: 78};
     const plotWidth = width - margin.left - margin.right; const plotHeight = height - margin.top - margin.bottom;
     const x = index => margin.left + index / Math.max(points.length - 1, 1) * plotWidth;
     const values = [0];
@@ -467,17 +447,17 @@ export function createDashboardRenderer(
 
     ticks.forEach(value => {
       const position = y(value); const isZero = value === 0;
-      root.append(svgNode('line', {x1: margin.left, x2: width - margin.right, y1: position, y2: position, stroke: isZero ? '#6f7771' : 'rgba(23,32,29,.13)', 'stroke-width': isZero ? 1.2 : 1}));
-      root.append(svgNode('text', {x: margin.left - 9, y: position + 4, 'text-anchor': 'end', fill: '#6f7771', 'font-size': 10}, axisFormatter(value, step)));
+      root.append(svgNode('line', {x1: margin.left, x2: width - margin.right, y1: position, y2: position, stroke: isZero ? 'var(--faint)' : 'var(--line)', 'stroke-width': 1}));
+      root.append(svgNode('text', {x: margin.left - 9, y: position + 4, 'text-anchor': 'end', fill: 'var(--muted)', 'font-size': 13}, axisFormatter(value, step)));
     });
     const maxTickCount = width >= 620 ? 5 : 3;
     const tickIndexes = points.length <= maxTickCount ? points.map((_, index) => index) : Array.from(new Set(Array.from({length: maxTickCount}, (_, index) => Math.round(index * (points.length - 1) / (maxTickCount - 1)))));
     tickIndexes.forEach(index => {
       const position = x(index); const point = points[index]; const date = new Date(point.timestamp);
-      root.append(svgNode('line', {x1: position, x2: position, y1: height - margin.bottom, y2: height - margin.bottom + 5, stroke: '#6f7771', 'stroke-width': 1}));
-      const text = svgNode('text', {x: position, y: height - 22, 'text-anchor': index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle', fill: '#6f7771', 'font-size': 10});
+      root.append(svgNode('line', {x1: position, x2: position, y1: height - margin.bottom, y2: height - margin.bottom + 5, stroke: 'var(--faint)', 'stroke-width': 1}));
+      const text = svgNode('text', {x: position, y: height - 28, 'text-anchor': index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle', fill: 'var(--muted)', 'font-size': 13});
       text.append(svgNode('tspan', {x: position}, index === 0 ? 'Start' : point.axis_label || date.toLocaleDateString(undefined, {month: 'short', day: 'numeric'})));
-      if (index > 0 && point.axis_sublabel) text.append(svgNode('tspan', {x: position, dy: 12}, point.axis_sublabel));
+      if (index > 0 && point.axis_sublabel) text.append(svgNode('tspan', {x: position, dy: 16}, point.axis_sublabel));
       root.append(text);
     });
 
@@ -489,23 +469,24 @@ export function createDashboardRenderer(
       if (dashed) attributes['stroke-dasharray'] = '6 5';
       root.append(svgNode('path', attributes));
       chartPoints.forEach(item => {
-        const circle = svgNode('circle', {cx: x(item.index), cy: y(Number(item.value)), r: 3.2, fill: openPoints ? '#f2f0e9' : color, stroke: color, 'stroke-width': 1.5});
+        const circle = svgNode('circle', {cx: x(item.index), cy: y(Number(item.value)), r: 3.2, fill: openPoints ? 'var(--page)' : color, stroke: color, 'stroke-width': 1.5});
         circle.append(svgNode('title', {}, `${name} · ${item.point.period_label || new Date(item.point.timestamp).toLocaleString()} · ${valueFormatter(item.value)}`));
         root.append(circle);
       });
     }
-    drawSeries(primaryKey, 'Strategy', '#c55b37', false, false);
-    drawSeries(benchmarkKey, 'S&P 500', '#17201d', true, true);
+    drawSeries(primaryKey, 'Strategy', 'var(--blue)', false, false);
+    drawSeries(benchmarkKey, 'S&P 500', 'var(--muted)', true, true);
     const latest = points[points.length - 1];
     root.setAttribute('aria-label', `${label}: strategy ${valueFormatter(latest[primaryKey])}${latest[benchmarkKey] == null ? '; S&P 500 unavailable' : `; S&P 500 ${valueFormatter(latest[benchmarkKey])}`}`);
   }
 
   function renderPerformance(report) {
+    overview.renderPerformance(report);
     const summary = report.summary; const points = report.series || []; const benchmark = report.benchmark || {}; const roe = report.roe || {};
     const testRoeMode = roe.mode === 'initial_capital_test';
     const initialCapital = Number(roe.initial_capital_krw);
     set('performanceProfit', krw(summary.total_profit_krw)); tone('performanceProfit', summary.total_profit_krw);
-    set('performanceProfitCaption', summary.actual_trade_count ? `${summary.actual_trade_count} constant-FX interval${summary.actual_trade_count === 1 ? '' : 's'} · ${summary.excluded_trade_count} excluded` : 'No constant-FX trades yet');
+    set('performanceProfitCaption', summary.actual_trade_count || summary.excluded_trade_count ? `${summary.actual_trade_count} constant-FX interval${summary.actual_trade_count === 1 ? '' : 's'} · ${summary.excluded_trade_count} excluded` : 'No constant-FX trades yet');
     set('performanceRoe', summary.overall_roe_pct == null ? '—' : pct(summary.overall_roe_pct)); tone('performanceRoe', summary.overall_roe_pct);
     set('performanceRoeCaption', testRoeMode ? `Test mode · ${krw(initialCapital)} initial capital` : 'Time-weighted across deployed trade capital');
     set('benchmarkProfit', summary.benchmark_profit_krw == null ? '—' : krw(summary.benchmark_profit_krw)); tone('benchmarkProfit', summary.benchmark_profit_krw);
@@ -514,7 +495,7 @@ export function createDashboardRenderer(
     set('outperformanceCaption', testRoeMode ? 'Initial-capital ROE minus S&P 500' : 'Strategy ROE minus S&P 500');
     set('performanceDescription', testRoeMode ? `Test-mode ROE uses a fixed ${krw(initialCapital)} initial capital while strategy profit remains balance-backed.` : 'Track constant-FX balance profit and deployed-capital ROE without mixing exchange-rate revaluation into strategy results.');
     set('performanceCapitalHeader', testRoeMode ? 'Test ROE basis' : 'Deployed capital');
-    set('performanceCoverage', summary.actual_trade_count ? `${summary.actual_trade_count} included · ${summary.excluded_trade_count} excluded` : 'No data');
+    set('performanceCoverage', summary.actual_trade_count || summary.excluded_trade_count ? `${summary.actual_trade_count} included · ${summary.excluded_trade_count} excluded` : 'No data');
     performanceReport = report; configurePerformanceControls(points); renderPerformanceCharts();
 
     const method = $('performanceMethod'); method.replaceChildren();
@@ -557,8 +538,10 @@ export function createDashboardRenderer(
     activateView,
     formatKrw: krw,
     populateForm,
+    renderErrors,
     renderPerformance,
     renderPerformanceCharts,
+    renderPremiumHistory: overview.renderPremiumHistory,
     renderSnapshot: render,
     renderTradeLogs,
     setPnlView,

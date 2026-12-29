@@ -50,6 +50,13 @@ def create_app(config_path: str | Path = "config/settings.yaml") -> FastAPI:
     def state() -> dict[str, Any]:
         return service.get_state()
 
+    @app.get("/api/premium/history")
+    def premium_history() -> dict[str, Any]:
+        try:
+            return service.get_premium_history()
+        except Exception as exc:
+            raise _http_error(exc) from exc
+
     @app.get("/api/trades/logs")
     def trade_logs(limit: int = 100) -> dict[str, Any]:
         try:

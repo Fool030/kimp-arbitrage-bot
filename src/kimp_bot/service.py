@@ -40,6 +40,7 @@ from kimp_bot.position_reconciliation import (
     is_usdt_futures_market,
     reconcile_position,
 )
+from kimp_bot.premium_history import HISTORY_WINDOW, PremiumHistoryStore
 from kimp_bot.risk import BinanceLiquidationRisk
 from kimp_bot.state import (
     PositionState,
@@ -117,6 +118,9 @@ class TradingService:
         self.store = store or PositionStore()
         self.trade_log_store = trade_log_store or TradeLogStore(
             self.store.path.with_name("trading_logs.json")
+        )
+        self.premium_history = PremiumHistoryStore(
+            self.store.path.with_name("premium_history.jsonl")
         )
         self.trade_workflow = ManagedTradeWorkflow(
             bithumb=self.bithumb,
@@ -324,6 +328,11 @@ class TradingService:
         with self._lock:
             self._market = snapshot
             self._last_update = snapshot.timestamp.isoformat()
+        try:
+            self.premium_history.record(snapshot)
+            self._clear_error("premium_history")
+        except Exception as exc:
+            self._record_error("premium_history", exc)
 
         accounts_refreshed = True
         pending_notifications: list[str] = []
@@ -567,6 +576,9 @@ class TradingService:
             has_open_position=has_position,
             thresholds=self._thresholds(),
         )
+        fx_block_reason = snapshot.fx_block_reason
+        if fx_block_reason is None or not self._automation_enabled:
+            self._clear_error("fx_guard")
         if not allow_orders:
             return None, notifications
         if (
@@ -578,6 +590,13 @@ class TradingService:
         if self.config.trading.live_trading and not self._session_armed:
             return None, notifications
         if self._position.source == "external":
+            return None, notifications
+        if fx_block_reason is not None:
+            notification = self._record_error_locked(
+                "fx_guard", f"Automatic trades paused: {fx_block_reason}"
+            )
+            if notification is not None:
+                notifications.append(notification)
             return None, notifications
         if self._last_action is Action.OPEN:
             if self._roll_daily_counter() >= self.config.risk.max_daily_entries:
@@ -1152,6 +1171,15 @@ class TradingService:
             )
         return snapshot.to_dict()
 
+    def get_premium_history(self) -> dict[str, Any]:
+        symbol = self.settings.symbol
+        points = self.premium_history.load(symbol, datetime.now(timezone.utc))
+        return {
+            "symbol": symbol,
+            "window_hours": HISTORY_WINDOW.total_seconds() / 3600,
+            "points": [{"time": point.time, "kimp_pct": point.kimp_pct} for point in points],
+        }
+
     def get_trade_logs(self, limit: int = 100) -> list[dict[str, Any]]:
         initial_capital = (
             self.config.performance.initial_capital_krw
@@ -1324,6 +1352,7 @@ class TradingService:
             "BINANCE_API_SECRET",
             "TELEGRAM_BOT_TOKEN",
             "TELEGRAM_CHAT_ID",
+            "TWELVE_DATA_API_KEY",
         ):
             secret = os.getenv(variable)
             if secret:

@@ -1,5 +1,5 @@
-import {createDashboardApi} from './api.mjs?v=trade-log-v3';
-import {createDashboardRenderer} from './render.mjs?v=trade-log-v3';
+import {createDashboardApi} from './api.mjs?v=console-v3';
+import {createDashboardRenderer} from './render.mjs?v=console-v3';
 
 export function createDashboard({
   api = null,
@@ -11,18 +11,35 @@ export function createDashboard({
   const view = renderer ?? createDashboardRenderer(documentRef, windowRef);
   const $ = id => documentRef.getElementById(id);
 
+  let historyIntervalId = null;
   let intervalId = null;
   let listenersBound = false;
   let performanceInFlight = false;
   let performanceLoaded = false;
   let requestInFlight = false;
   let state = null;
+  let reportsStale = false;
   let tradeLogsInFlight = false;
   let tradeLogsLoaded = false;
 
   function renderSnapshot(next) {
     state = next;
     view.renderSnapshot(next);
+    if (next.position?.is_open) reportsStale = true;
+    else if (reportsStale && !next.status.trade_in_progress) {
+      reportsStale = false;
+      loadTradeLogs(true);
+      loadPerformance(true);
+    }
+  }
+
+  async function loadPremiumHistory() {
+    try {
+      view.renderPremiumHistory(await dashboardApi.getPremiumHistory());
+    } catch (error) {
+      view.renderPremiumHistory(null, error.message);
+    }
+    if (state) view.renderSnapshot(state);
   }
 
   async function loadPerformance(force = false) {
@@ -67,7 +84,10 @@ export function createDashboard({
   function showView(name, moveFocus = false) {
     view.activateView(name, moveFocus);
     if (name === 'trades') loadTradeLogs();
-    if (name === 'performance') loadPerformance();
+    if (name === 'performance') {
+      view.renderPerformanceCharts();
+      loadPerformance();
+    }
   }
 
   function settingsChanges() {
@@ -93,18 +113,34 @@ export function createDashboard({
     viewTabs.forEach((tab, index) => {
       tab.addEventListener('click', () => showView(tab.dataset.view));
       tab.addEventListener('keydown', event => {
-        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
         let nextIndex = event.key === 'Home'
           ? 0
           : event.key === 'End'
             ? viewTabs.length - 1
-            : index + (event.key === 'ArrowRight' ? 1 : -1);
+            : index + (['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : -1);
         nextIndex = (nextIndex + viewTabs.length) % viewTabs.length;
         showView(viewTabs[nextIndex].dataset.view, true);
       });
     });
 
+    const root = documentRef.documentElement;
+    const labelThemeButton = () => {
+      $('themeBtn').textContent = root.dataset.theme === 'light' ? 'Dark mode' : 'Light mode';
+    };
+    labelThemeButton();
+    $('themeBtn').addEventListener('click', () => {
+      root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+      labelThemeButton();
+      try {
+        windowRef.localStorage.setItem('theme', root.dataset.theme);
+      } catch {
+        // Storage can be blocked; the theme still applies until the page is reloaded.
+      }
+    });
+
+    $('allTradesBtn').addEventListener('click', () => showView('trades', true));
     documentRef.querySelectorAll('[data-pnl-view]').forEach(button => {
       button.addEventListener('click', () => view.setPnlView(button.dataset.pnlView, state));
     });
@@ -120,6 +156,7 @@ export function createDashboard({
       try {
         renderSnapshot(await dashboardApi.updateSettings(settingsChanges()));
         view.toast('Settings applied');
+        await loadPremiumHistory();
       } catch (error) {
         view.toast(error.message);
       }
@@ -205,17 +242,25 @@ export function createDashboard({
   function start() {
     bindListeners();
     refresh();
-    if (intervalId == null) intervalId = windowRef.setInterval(refresh, 2500);
+    loadPremiumHistory();
+    loadTradeLogs();
+    loadPerformance();
+    if (intervalId == null) {
+      intervalId = windowRef.setInterval(refresh, 2500);
+      historyIntervalId = windowRef.setInterval(loadPremiumHistory, 60_000);
+    }
   }
 
   function stop() {
     if (intervalId == null) return;
     windowRef.clearInterval(intervalId);
+    windowRef.clearInterval(historyIntervalId);
     intervalId = null;
   }
 
   return {
     loadPerformance,
+    loadPremiumHistory,
     loadTradeLogs,
     refresh,
     showView,

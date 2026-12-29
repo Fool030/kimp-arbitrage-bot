@@ -1,8 +1,10 @@
 from unittest.mock import patch
 
 import ccxt
+import pytest
 import requests
 
+from kimp_bot.core import Quote
 from kimp_bot.exchanges import BinanceFuturesClient, BithumbSpotClient
 
 
@@ -14,7 +16,10 @@ class FlakyTickerExchange:
         self.calls += 1
         if self.calls < 3:
             raise ccxt.NetworkError("temporary Bithumb network error")
-        return {"bid": 700, "ask": 701, "last": 700.5}
+        return {"bid": None, "ask": None, "last": 700.5}
+
+    def fetch_order_book(self, market: str, limit: int) -> dict:
+        return {"bids": [[700, 10], [699, 20]], "asks": [[701, 10], [702, 20]]}
 
 
 class FlakyPrivateClient:
@@ -45,7 +50,10 @@ class FlakyBinanceExchange:
         self.ticker_calls += 1
         if self.ticker_calls < 3:
             raise ccxt.NetworkError("temporary Binance network error")
-        return {"bid": 1.14, "ask": 1.15, "last": 1.145}
+        return {"bid": None, "ask": None, "last": 1.145}
+
+    def fetch_order_book(self, market: str, limit: int) -> dict:
+        return {"bids": [[1.14, 10], [1.13, 20]], "asks": [[1.15, 10], [1.16, 20]]}
 
     def fetch_balance(self) -> dict:
         self.balance_calls += 1
@@ -112,6 +120,35 @@ class BinanceOtherQuotePositionExchange:
                 "contractSize": 1,
             }
         ]
+
+
+class BookExchange:
+    def __init__(self, bids: list, asks: list) -> None:
+        self.book = {"bids": bids, "asks": asks}
+
+    def fetch_ticker(self, market: str) -> dict:
+        return {"bid": None, "ask": None, "last": 100.0}
+
+    def fetch_order_book(self, market: str, limit: int) -> dict:
+        return self.book
+
+
+@pytest.mark.parametrize("client_class", [BithumbSpotClient, BinanceFuturesClient])
+def test_quote_uses_best_order_book_prices_when_ticker_has_no_bid_or_ask(client_class):
+    client = client_class.__new__(client_class)
+    client.exchange = BookExchange(bids=[[99.0, 1], [98.0, 1]], asks=[[101.0, 1], [102.0, 1]])
+
+    assert client.fetch_quote("XRP") == Quote(bid=99.0, ask=101.0, last=100.0)
+
+
+@pytest.mark.parametrize("client_class", [BithumbSpotClient, BinanceFuturesClient])
+@pytest.mark.parametrize(("bids", "asks"), [([], [[101.0, 1]]), ([[99.0, 1]], [])])
+def test_quote_fails_instead_of_using_last_price_for_an_empty_side(client_class, bids, asks):
+    client = client_class.__new__(client_class)
+    client.exchange = BookExchange(bids=bids, asks=asks)
+
+    with pytest.raises(ValueError, match="order book"):
+        client.fetch_quote("XRP")
 
 
 def test_bithumb_quote_retries_a_transient_timeout():
