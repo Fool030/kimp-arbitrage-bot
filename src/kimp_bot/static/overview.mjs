@@ -14,6 +14,12 @@ export function capitalInUse(position) {
   return size * (spot + futures * fx / position.entry_leverage);
 }
 
+// The bot also reports a coin held on one exchange only as an external position, but that is not a hedge.
+export function unpairedText(position) {
+  if (!position.is_open || position.source !== 'external' || position.hedge_verified) return null;
+  return position.spot_size > 0 ? `${position.symbol} on Bithumb, no Binance short` : `${position.symbol} short on Binance, no Bithumb spot`;
+}
+
 export function createOverviewRenderer(documentRef, now = () => Date.now()) {
   const $ = id => documentRef.getElementById(id);
   const set = (id, value) => { $(id).textContent = value; };
@@ -52,7 +58,7 @@ export function createOverviewRenderer(documentRef, now = () => Date.now()) {
       entry: settings.entry_kimp_below_pct,
       exit: settings.exit_kimp_above_pct,
       stop: settings.stop_loss_enabled ? settings.stop_loss_kimp_below_pct : null,
-      opened: position.is_open ? {time: position.opened_at, kimp_pct: position.entry_kimp_pct} : null,
+      opened: position.is_open && !unpairedText(position) ? {time: position.opened_at, kimp_pct: position.entry_kimp_pct} : null,
     });
     const root = $('premiumChart'); root.replaceChildren();
     set('premiumNote', historyError ? `Saved history is unavailable: ${historyError}`
@@ -103,26 +109,29 @@ export function createOverviewRenderer(documentRef, now = () => Date.now()) {
     const {position, pnl, risk, settings, status} = next;
     const armedOut = status.live_mode && !status.session_armed;
     const external = position.source === 'external';
+    const unpaired = unpairedText(position); const hedged = position.is_open && !unpaired;
     const capital = capitalInUse(position);
-    set('tradeTitle', position.is_open ? 'Net profit if closed now' : 'Open hedge');
-    set('netPnl', pnl ? signedKrw(pnl.net_pnl_krw) : position.is_open ? '—' : 'None');
+    set('tradeTitle', hedged ? 'Net profit if closed now' : 'Open hedge');
+    set('netPnl', pnl ? signedKrw(pnl.net_pnl_krw) : hedged ? '—' : 'None');
     $('netPnl').className = `panel-value ${pnl && pnl.net_pnl_krw > 0 ? 'positive' : pnl && pnl.net_pnl_krw < 0 ? 'negative' : ''}`;
     set('tradeCaption', pnl
       ? `${capital ? `${signedPct(pnl.net_pnl_krw / capital * 100)} after` : 'After'} ${krw(pnl.estimated_fees_krw)} in fees`
-      : position.is_open ? 'Entry prices are not verified yet'
-        : status.automation_enabled ? 'Auto trading opens one when the premium is low enough' : 'Nothing is held right now');
+      : unpaired ? unpaired
+        : position.is_open ? 'Entry prices are not verified yet'
+          : status.automation_enabled ? 'Auto trading opens one when the premium is low enough' : 'Nothing is held right now');
     set('ruleOpen', `${premium(settings.entry_kimp_below_pct)} or lower`);
     set('ruleClose', `${premium(settings.exit_kimp_above_pct)} or higher`);
     set('ruleStop', settings.stop_loss_enabled ? `${premium(settings.stop_loss_kimp_below_pct)} or lower` : 'Off');
     set('ruleLeverage', `${settings.leverage}×`);
     set('ruleEntries', `${risk.daily_entries} of ${risk.max_daily_entries}`);
 
-    $('openBtn').hidden = position.is_open; $('closeBtn').hidden = !position.is_open;
+    $('openBtn').hidden = hedged; $('closeBtn').hidden = !hedged;
     $('openBtn').disabled = status.trade_in_progress || position.is_open || armedOut;
     $('closeBtn').disabled = status.trade_in_progress || !position.is_open || !position.managed || armedOut;
     const copy = status.trade_in_progress ? 'An order is in progress.'
-      : external ? 'This hedge was opened outside the app, so you can only watch it here.'
-        : armedOut ? `Arm the live session to ${position.is_open ? 'close this hedge' : 'trade'}.` : '';
+      : unpaired ? 'The bot will not open a hedge while this is in your account.'
+        : external ? 'This hedge was opened outside the app, so you can only watch it here.'
+          : armedOut ? `Arm the live session to ${position.is_open ? 'close this hedge' : 'trade'}.` : '';
     set('controlCopy', copy); $('controlCopy').hidden = !copy;
 
     set('sessionTitle', status.live_mode ? 'Live session' : 'Simulation');
@@ -145,9 +154,10 @@ export function createOverviewRenderer(documentRef, now = () => Date.now()) {
     set('liquidationDistance', distance == null ? '—' : `${fmt(distance, 1)}%`);
     set('liquidationCaption', distance == null ? 'No Binance short is open' : `Warns at ${compact(warning)}%, closes at ${compact(forced)}%`);
 
-    const capital = capitalInUse(position); const used = capital == null ? null : capital / risk.max_experiment_krw * 100;
+    const unpaired = unpairedText(position);
+    const capital = unpaired ? null : capitalInUse(position); const used = capital == null ? null : capital / risk.max_experiment_krw * 100;
     set('capitalUsed', krw(capital));
-    set('capitalCaption', used == null ? 'Entry prices are not known' : `${fmt(used, 0)}% of the ${krw(risk.max_experiment_krw)} cap`);
+    set('capitalCaption', unpaired ? 'No hedge is open' : used == null ? 'Entry prices are not known' : `${fmt(used, 0)}% of the ${krw(risk.max_experiment_krw)} cap`);
 
     const {bithumb, binance} = balances;
     set('freeKrw', bithumb ? krw(bithumb.krw_free) : '—');
@@ -167,10 +177,10 @@ export function createOverviewRenderer(documentRef, now = () => Date.now()) {
   }
 
   function renderHedge(next) {
-    const {market, pnl, position} = next;
-    set('hedgeMeta', position.is_open ? `${compact(position.size, 4)} ${position.symbol}${position.opened_at ? `, ${duration(position.opened_at, now())}` : ''}` : '');
-    $('hedgeTable').hidden = !position.is_open; $('hedgeEmpty').hidden = position.is_open;
-    if (!position.is_open) return;
+    const {market, pnl, position} = next; const hedged = position.is_open && !unpairedText(position);
+    set('hedgeMeta', hedged ? `${compact(position.size, 4)} ${position.symbol}${position.opened_at ? `, ${duration(position.opened_at, now())}` : ''}` : '');
+    $('hedgeTable').hidden = !hedged; $('hedgeEmpty').hidden = hedged;
+    if (!hedged) return;
     $('hedgeRows').replaceChildren(
       row([['Bithumb spot', 'strong'], [position.entry_bithumb_krw ? `₩${compact(position.entry_bithumb_krw, 2)}` : '—'], [market ? `₩${compact(market.bithumb.bid, 2)}` : '—'], [pnl ? signedKrw(pnl.spot_pnl_krw) : '—', 'number strong']]),
       row([['Binance short', 'strong'], [position.entry_binance_usdt ? `$${compact(position.entry_binance_usdt, 4)}` : '—'], [market ? `$${compact(market.binance.ask, 4)}` : '—'], [pnl ? signedKrw(pnl.futures_pnl_krw) : '—', 'number strong']]),

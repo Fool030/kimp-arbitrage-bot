@@ -121,11 +121,40 @@ test('simulation hides arming and says no real orders are sent', () => {
 
 test('a hedge opened outside the app cannot be closed from here', () => {
   const {$, overview, text} = setup();
-  overview.renderSnapshot(state({position: {managed: false, source: 'external', entry_leverage: null}, pnl: null}));
+  overview.renderSnapshot(state({position: {managed: false, source: 'external', hedge_verified: true, entry_leverage: null}, pnl: null}));
 
   assert.equal($('closeBtn').disabled, true);
   assert.match(text('controlCopy'), /only watch it/);
   assert.equal(text('netPnl'), '—');
+  assert.equal(text('capitalUsed'), '—');
+});
+
+test('XRP on one exchange only is not shown as a hedge', () => {
+  const {$, overview, text} = setup();
+  const unpaired = {managed: false, source: 'external', hedge_verified: false, entry_leverage: null, entry_kimp_pct: 0.5, spot_size: 120, short_size: 0};
+  const hasMarker = () => /Opened at/.test(textOf($('premiumChart')));
+  const points = [24 * 60 - 1, 1].map(minutes => ({time: new Date(NOW - minutes * 60_000).toISOString(), kimp_pct: 0.4}));
+  overview.renderPremiumHistory({symbol: 'XRP', window_hours: 24, points});
+  overview.renderSnapshot(state({position: {entry_kimp_pct: 0.5}}));
+  assert.equal(hasMarker(), true);
+
+  overview.renderSnapshot(state({position: unpaired, pnl: null}));
+  assert.equal(hasMarker(), false);
+  assert.equal(text('tradeTitle'), 'Open hedge');
+  assert.equal(text('netPnl'), 'None');
+  assert.equal(text('tradeCaption'), 'XRP on Bithumb, no Binance short');
+  assert.equal(text('controlCopy'), 'The bot will not open a hedge while this is in your account.');
+  assert.equal($('closeBtn').hidden, true);
+  assert.equal($('openBtn').hidden, false);
+  assert.equal($('openBtn').disabled, true);
+  assert.equal(text('capitalUsed'), '—');
+  assert.equal(text('capitalCaption'), 'No hedge is open');
+  assert.equal(text('hedgeMeta'), '');
+  assert.equal($('hedgeTable').hidden, true);
+  assert.equal($('hedgeEmpty').hidden, false);
+
+  overview.renderSnapshot(state({position: {...unpaired, spot_size: 0, short_size: 120, entry_leverage: 2}, pnl: null}));
+  assert.equal(text('tradeCaption'), 'XRP short on Binance, no Bithumb spot');
   assert.equal(text('capitalUsed'), '—');
 });
 

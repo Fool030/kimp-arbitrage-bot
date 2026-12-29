@@ -104,6 +104,31 @@ function fixedFxTrade() {
   };
 }
 
+test('every active error gets its own labelled row', () => {
+  const documentRef = fakeDocument();
+  const renderer = createDashboardRenderer(documentRef, {});
+  const box = documentRef.getElementById('errorBox');
+
+  renderer.renderErrors({
+    bithumb_account: 'not allowed client IP',
+    binance_account: 'Invalid API-key',
+    fx_guard: 'Automatic trades paused',
+  });
+  assert.equal(box.hidden, false);
+  assert.deepEqual(box.children.map(row => row.children.map(part => part.textContent).join('')), [
+    'Bithumb account: not allowed client IP',
+    'Binance account: Invalid API-key',
+    'FX guard: Automatic trades paused',
+  ]);
+
+  renderer.renderErrors({binance_account: 'Invalid API-key'});
+  assert.equal(box.children.length, 1);
+
+  renderer.renderErrors({});
+  assert.equal(box.hidden, true);
+  assert.equal(box.children.length, 0);
+});
+
 test('trade log renders compact summaries with expandable execution and model details', () => {
   const documentRef = fakeDocument();
   const renderer = createDashboardRenderer(documentRef, {});

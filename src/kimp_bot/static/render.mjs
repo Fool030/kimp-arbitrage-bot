@@ -1,5 +1,5 @@
 import {clamp, compact, fmt, krw, pct, pctPoint, premium} from './format.mjs?v=console-v3';
-import {createOverviewRenderer} from './overview.mjs?v=console-v3';
+import {createOverviewRenderer, unpairedText} from './overview.mjs?v=console-v3';
 import {
   buildPerformanceChartSeries,
   chartExtent,
@@ -14,6 +14,7 @@ export function createDashboardRenderer(
   let performanceReport = null;
   let pnlView = 'drivers';
   let selectedPnlKey = null;
+  let shownErrors = null;
   const overview = createOverviewRenderer(documentRef);
   const $ = id => documentRef.getElementById(id);
   const set = (id, value) => { $(id).textContent = value; };
@@ -101,7 +102,7 @@ export function createDashboardRenderer(
       set('positionRiskStatus', external ? 'Observe only' : 'Managed');
       set('hedgeStateBadge', aligned ? 'Verified' : position.hedge_verified ? 'Imbalanced' : 'Mismatch');
       $('hedgeStateBadge').className = `position-badge ${aligned ? '' : 'external'}`;
-      set('hedgeVerdict', aligned ? `${fmt(ratio, 1)}% hedged` : 'Exposure mismatch');
+      set('hedgeVerdict', aligned ? `${fmt(ratio, 1)}% hedged` : unpairedText(position) || 'Exposure mismatch');
     }
     const liquidation = futures && futures.position ? Number(futures.position.liquidation_price_usdt || 0) : 0;
     const current = market ? Number(market.binance.last || 0) : 0;
@@ -157,6 +158,21 @@ export function createDashboardRenderer(
     return status.private_api_enabled ? 'Account error' : 'Prices only';
   }
 
+  function renderErrors(errors) {
+    const entries = Object.entries(errors); const root = $('errorBox');
+    const key = JSON.stringify(entries);
+    if (key !== shownErrors) {
+      shownErrors = key;
+      root.replaceChildren(...entries.map(([source, message]) => {
+        const row = documentRef.createElement('div'); const label = documentRef.createElement('strong'); const text = documentRef.createElement('span');
+        const name = source.replaceAll('_', ' ').replace(/^fx\b/, 'FX');
+        label.textContent = `${name[0].toUpperCase()}${name.slice(1)}: `; text.textContent = message;
+        row.append(label, text); return row;
+      }));
+    }
+    root.hidden = !entries.length;
+  }
+
   function render(next) {
     const {market, position, settings, status} = next; const errors = status.errors || {};
     set('modeTag', !status.live_mode ? 'Simulation' : status.maximum_cap_armed ? 'Live, max armed' : status.session_armed ? 'Live, armed' : 'Live, not armed');
@@ -167,13 +183,11 @@ export function createDashboardRenderer(
     set('usdKrwRate', market ? `${fmt(market.usd_krw.last)}${market.fx_is_fallback ? ', backup' : ''}` : '—');
 
     overview.renderSnapshot(next);
-    set('positionEntry', position.is_open ? `${premium(position.entry_kimp_pct)}${position.entry_estimated ? ', estimated' : ''}` : '—');
+    set('positionEntry', position.is_open && !unpairedText(position) ? `${premium(position.entry_kimp_pct)}${position.entry_estimated ? ', estimated' : ''}` : '—');
     renderPnlChart(next);
     renderPositionVisual(next); renderRiskMeters(next); renderLiquidity(next);
 
-    const message = Object.values(errors).join(' · ');
-    if ($('errorBox').textContent !== message) set('errorBox', message);
-    $('errorBox').hidden = !message;
+    renderErrors(errors);
     renderActivity(next.activity || []);
     if (!formInitialized) { populateForm(settings, next.risk); formInitialized = true; }
   }
@@ -524,6 +538,7 @@ export function createDashboardRenderer(
     activateView,
     formatKrw: krw,
     populateForm,
+    renderErrors,
     renderPerformance,
     renderPerformanceCharts,
     renderPremiumHistory: overview.renderPremiumHistory,
